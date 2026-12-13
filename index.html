@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Intriga Real</title>
+<meta name="theme-color" content="#09090c">
+<meta name="description" content="Jogo de blefe medieval para jogar com os amigos, cada um no seu celular.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+@font-face{font-family:Fredoka;src:url(Fredoka.ttf) format('truetype');font-weight:300 700;font-display:swap}
+:root{--bg:#09090c;--bg2:#121219;--bg3:#1b1b25;--line:#2a2a38;--txt:#f2f2f7;--dim:#9a9ab0;--blue:#1f6bff;--red:#e8263d;--gold:#f0b93a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:Fredoka,system-ui,sans-serif;min-height:100%;overscroll-behavior:none}
+body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+button{font-family:inherit;font-size:1rem;color:inherit;border:0;border-radius:14px;padding:.8rem 1rem;background:var(--bg3);cursor:pointer;font-weight:600;transition:transform .08s,filter .15s}
+button:active{transform:scale(.96)}
+button:disabled{opacity:.35;pointer-events:none}
+.b-blue{background:var(--blue)}.b-red{background:var(--red)}.b-ghost{background:transparent;border:1px solid var(--line)}
+input{font-family:inherit;font-size:1.1rem;width:100%;padding:.85rem 1rem;border-radius:14px;border:1px solid var(--line);background:var(--bg2);color:var(--txt);outline:none}
+input:focus{border-color:var(--blue)}
+.scr{display:none;max-width:560px;margin:0 auto;padding:1rem;min-height:100vh;min-height:100dvh}
+.scr.on{display:flex;flex-direction:column}
+h1{font-size:2.4rem;margin:.2rem 0;line-height:1;letter-spacing:.5px}
+h2{margin:.3rem 0 .6rem;font-size:1.3rem}
+.dim{color:var(--dim)}.small{font-size:.85rem}
+.row{display:flex;gap:.6rem;align-items:center}.col{display:flex;flex-direction:column;gap:.7rem}
+.grow{flex:1}
+/* home */
+#home{justify-content:center;gap:1.1rem}
+.crest{font-size:4.2rem;text-align:center;filter:drop-shadow(0 0 22px #1f6bff66)}
+.title{text-align:center}
+.title h1 span{color:var(--red)}
+.card-box{background:var(--bg2);border:1px solid var(--line);border-radius:20px;padding:1rem}
+.code-in{text-transform:uppercase;letter-spacing:.4em;text-align:center;font-weight:700}
+/* lobby */
+.bigcode{font-size:3rem;letter-spacing:.3em;font-weight:700;text-align:center;color:var(--blue);margin:.2rem 0}
+.plist{display:flex;flex-direction:column;gap:.4rem}
+.pitem{display:flex;align-items:center;gap:.6rem;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:.6rem .8rem}
+.pitem .grow{font-weight:600}
+.tag{font-size:.7rem;padding:.15rem .5rem;border-radius:99px;background:var(--bg3);color:var(--dim)}
+.tag.host{background:#1f6bff33;color:#8fb3ff}
+/* game */
+#game{padding:.6rem .7rem 1rem;gap:.6rem}
+.top{display:flex;align-items:center;gap:.5rem}
+.top .code{font-weight:700;color:var(--blue);letter-spacing:.15em}
+.iconbtn{padding:.45rem .7rem;border-radius:10px;font-size:.9rem}
+.opps{display:grid;grid-template-columns:repeat(2,1fr);gap:.45rem}
+.opp{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:.5rem .6rem;position:relative;transition:border-color .2s,box-shadow .2s}
+.opp.turn{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue),0 0 18px #1f6bff44}
+.opp.dead{opacity:.4}
+.opp .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.95rem}
+.opp .st{display:flex;align-items:center;gap:.35rem;margin-top:.25rem;font-size:.85rem;flex-wrap:wrap}
+.gold{color:var(--gold);font-weight:700}
+.mini{display:inline-flex;width:18px;height:25px;border-radius:4px;background:linear-gradient(135deg,#1f6bff,#0b2f80);border:1px solid #4d88ff}
+.mini.lost{background:var(--bg3);border-color:var(--line);width:auto;height:auto;padding:0 .25rem;font-size:.75rem;border-radius:5px;text-decoration:line-through;color:var(--dim)}
+.badge{font-size:.72rem;padding:.05rem .4rem;border-radius:99px;background:#e8263d33;color:#ff8a98}
+.status{background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:.75rem .9rem;text-align:center;font-size:1.05rem;line-height:1.3}
+.status b{color:#8fb3ff}
+.timer{height:5px;border-radius:9px;background:var(--bg3);overflow:hidden;margin-top:.5rem}
+.timer i{display:block;height:100%;background:var(--red);width:100%;transition:width .25s linear}
+.me{background:linear-gradient(180deg,#141428,#0e0e16);border:1px solid #23305a;border-radius:20px;padding:.75rem}
+.me.turn{border-color:var(--blue);box-shadow:0 0 24px #1f6bff40}
+.mycards{display:flex;gap:.6rem;margin-top:.5rem}
+.rc{flex:1;border-radius:16px;padding:.7rem .6rem;min-height:120px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;position:relative;overflow:hidden;border:2px solid #ffffff22}
+.rc .ic{font-size:2.4rem;line-height:1}
+.rc .rn{font-weight:700;margin-top:.25rem}
+.rc .ab{font-size:.72rem;opacity:.85;margin-top:.2rem;line-height:1.2}
+.rc.dead{filter:grayscale(1);opacity:.35}
+.rc.dead::after{content:'PERDIDA';position:absolute;transform:rotate(-18deg);font-weight:700;font-size:1.1rem;color:#fff;border:2px solid #fff;padding:.1rem .4rem;border-radius:6px}
+.rc.pick{cursor:pointer}
+.rc.sel{outline:3px solid #fff;outline-offset:2px}
+.actions{display:grid;grid-template-columns:repeat(3,1fr);gap:.4rem}
+.act{padding:.55rem .3rem;display:flex;flex-direction:column;align-items:center;gap:.1rem;font-size:.85rem;border:1px solid var(--line);background:var(--bg2);position:relative}
+.act .ai{font-size:1.4rem}
+.act .ac{font-size:.7rem;color:var(--gold)}
+.act.have::after{content:'✓';position:absolute;top:3px;right:6px;font-size:.7rem;color:#7dffb0}
+.act.free{background:#16162a}
+.logbox{max-height:50vh;overflow:auto;display:flex;flex-direction:column;gap:.35rem;font-size:.92rem}
+.logbox div{padding:.35rem .5rem;border-radius:8px;background:var(--bg2)}
+.lastlog{font-size:.85rem;color:var(--dim);text-align:center;min-height:1.2em}
+/* sheets */
+.sheet-bg{position:fixed;inset:0;background:#000a;display:none;align-items:flex-end;justify-content:center;z-index:20;backdrop-filter:blur(2px)}
+.sheet-bg.on{display:flex}
+.sheet{background:var(--bg2);border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;width:100%;max-width:560px;padding:1.1rem 1rem calc(1.1rem + env(safe-area-inset-bottom));max-height:88vh;overflow:auto;animation:up .2s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:0}}
+.sheet h2{text-align:center}
+.sheet .btns{display:flex;flex-direction:column;gap:.5rem;margin-top:.8rem}
+.targets{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translateX(-50%);background:#1d1d2b;border:1px solid var(--blue);padding:.7rem 1rem;border-radius:14px;z-index:40;max-width:92vw;text-align:center;box-shadow:0 10px 30px #000a;animation:up .2s}
+/* regras */
+.rules h3{margin:1rem 0 .3rem;color:#8fb3ff}
+.rules p,.rules li{line-height:1.4;color:#d8d8e4}
+.rules ul{padding-left:1.1rem;margin:.3rem 0}
+.rtab{display:grid;gap:.45rem}
+.rrow{display:flex;gap:.6rem;align-items:flex-start;background:var(--bg3);border-radius:12px;padding:.55rem .65rem}
+.rrow .ic{font-size:1.6rem;line-height:1}
+.over{text-align:center}
+.over .crown{font-size:4rem}
+.conn{font-size:.75rem;padding:.15rem .5rem;border-radius:99px}
+.conn.ok{background:#2fbf7133;color:#7dffb0}.conn.bad{background:#e8263d33;color:#ff8a98}
+</style>
+</head>
+<body>
+
+<!-- INÍCIO -->
+<section id="home" class="scr on">
+  <div class="crest">🏰</div>
+  <div class="title"><h1>Intriga <span>Real</span></h1><div class="dim">Blefe, traição e ouro na corte do rei</div></div>
+  <div class="card-box col">
+    <label class="dim small">Seu nome</label>
+    <input id="nameIn" maxlength="14" placeholder="Ex.: Rick" autocomplete="off">
+    <button id="btnCreate" class="b-blue">👑 Criar sala</button>
+  </div>
+  <div class="card-box col">
+    <label class="dim small">Entrar na sala de um amigo</label>
+    <div class="row"><input id="codeIn" class="code-in" maxlength="4" placeholder="CÓDIGO" autocomplete="off"><button id="btnJoin" class="b-red">Entrar</button></div>
+  </div>
+  <div id="resumeBox" class="card-box col" style="display:none"></div>
+  <button id="btnRules1" class="b-ghost">📜 Como jogar</button>
+  <div class="dim small" style="text-align:center">2 a 10 jogadores · cada um no seu celular</div>
+</section>
+
+<!-- SALA -->
+<section id="lobby" class="scr">
+  <div class="row"><button class="iconbtn b-ghost" id="btnLeave1">← Sair</button><div class="grow"></div><span id="connL" class="conn"></span></div>
+  <div class="dim" style="text-align:center;margin-top:1rem">Código da sala</div>
+  <div class="bigcode" id="lobbyCode">----</div>
+  <div class="row" style="justify-content:center;gap:.5rem">
+    <button id="btnShare" class="b-blue">📲 Convidar no WhatsApp</button>
+    <button id="btnCopy" class="b-ghost">Copiar link</button>
+  </div>
+  <h2 style="margin-top:1.2rem">Jogadores <span id="pcount" class="dim"></span></h2>
+  <div id="plist" class="plist"></div>
+  <div class="grow"></div>
+  <div class="col" style="margin-top:1rem">
+    <div id="lobbyMsg" class="dim small" style="text-align:center"></div>
+    <button id="btnStart" class="b-red">⚔️ Começar partida</button>
+    <button id="btnRules2" class="b-ghost">📜 Como jogar</button>
+  </div>
+</section>
+
+<!-- JOGO -->
+<section id="game" class="scr">
+  <div class="top">
+    <span class="code" id="gCode"></span>
+    <span class="dim small" id="gDeck"></span>
+    <span id="connG" class="conn"></span>
+    <div class="grow"></div>
+    <button class="iconbtn" id="btnLog">📜 Histórico</button>
+    <button class="iconbtn" id="btnRules3">❓</button>
+  </div>
+  <div class="opps" id="opps"></div>
+  <div class="status"><div id="statusTxt"></div><div class="timer" id="timerW" style="display:none"><i id="timerBar"></i></div></div>
+  <div class="lastlog" id="lastLog"></div>
+  <div class="me" id="meBox">
+    <div class="row"><b id="myName" class="grow"></b><span class="gold" id="myGold"></span></div>
+    <div class="mycards" id="myCards"></div>
+  </div>
+  <div id="actionsW" style="display:none">
+    <div class="dim small" style="margin:.2rem 0 .4rem">Sua vez! Escolha uma ação (✓ = você tem a carta; o resto é blefe 😏)</div>
+    <div class="actions" id="actions"></div>
+  </div>
+</section>
+
+<!-- folhas/modais -->
+<div class="sheet-bg" id="sheetBg"><div class="sheet" id="sheet"></div></div>
+
+<script src="peerjs.min.js"></script>
+<script src="engine.js"></script>
+<script src="net.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
