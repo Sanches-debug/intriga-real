@@ -88,6 +88,13 @@
     <h3>Bloquear ✋</h3>
     <p>Só o alvo da ação pode bloquear, dizendo ser o personagem certo. O bloqueio também pode ser duvidado. Ouro pago numa ação bloqueada não volta.</p>
     <ul><li>🛡️ Guarda bloqueia o <b>Furto</b></li><li>🌿 Curandeiro bloqueia o <b>Veneno</b></li><li>🔮 Vidente bloqueia a <b>Prisão</b></li><li>🃏 Bobo da Corte bloqueia a <b>Visão</b></li></ul>
+    <h3>📱 O que tem na tela</h3>
+    <ul><li><b>Letras azuis</b> no topo: o código da sala.</li>
+    <li><b>🂠 e um número</b> ao lado do código: quantas cartas ainda estão no baralho do meio da mesa (muda com o Truque, a Cura e quando alguém prova que tinha a carta).</li>
+    <li><b>● online</b>: sua conexão com a sala está funcionando. Se ficar vermelho, o app está reconectando.</li>
+    <li>Em cada jogador: <b>🪙</b> é o ouro, os <b>retângulos azuis</b> são as cartas escondidas e os <b>ícones riscados</b> são as cartas que ele já perdeu.</li>
+    <li><b>⛓️ preso</b>: perde a próxima vez. <b>📴</b>: a pessoa caiu da sala. <b>☠️ fora</b>: foi eliminada. <b>🔇</b>: microfone desligado (modo Chamada).</li>
+    <li>A <b>borda azul</b> mostra de quem é a vez, e o <b>relógio</b> mostra quanto tempo falta (∞ = sem limite).</li></ul>
     <h3>Detalhes</h3>
     <ul><li>No modo Online, quem cria a sala escolhe os tempos de cada resposta. Se o tempo acabar: quem não duvidou ou bloqueou deixa passar; quem não escolheu a ação faz Trabalhar.</li>
     <li>Preso (⛓️) perde só a próxima vez.</li>
