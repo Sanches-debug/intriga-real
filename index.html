@@ -87,6 +87,12 @@ body.vmode .opps.many .info{padding:.25rem .35rem .3rem;font-size:.85rem}
   body.vmode #game > #leftCol{grid-column:1;grid-row:2/span 20;display:block}
   body.vmode #lobby.scr.on{max-width:900px}
 }
+.sel{font-family:inherit;font-size:.95rem;background:var(--bg3);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:.45rem .5rem}
+#coach{position:fixed;left:50%;transform:translateX(-50%);top:calc(6px + env(safe-area-inset-top));z-index:25;width:min(548px,calc(100% - 12px));display:flex;gap:.6rem;align-items:flex-start;background:linear-gradient(135deg,#1b2350,#141428);border:1px solid #3d5bd6;border-radius:16px;padding:.6rem .75rem;font-size:.9rem;line-height:1.35;box-shadow:0 8px 24px #000a}
+#coach .coachIc{font-size:1.6rem;line-height:1}
+#coach.flash{animation:up .25s ease-out}
+body.tut #game{padding-top:7.2rem}
+body.tut .toast{top:calc(7.4rem + env(safe-area-inset-top))}
 .tag{font-size:.7rem;padding:.15rem .5rem;border-radius:99px;background:var(--bg3);color:var(--dim)}
 .tag.host{background:#1f6bff33;color:#8fb3ff}
 /* game */
@@ -171,6 +177,14 @@ body.vmode .opps.many .info{padding:.25rem .35rem .3rem;font-size:.85rem}
     <div class="row"><input id="codeIn" class="code-in" maxlength="4" placeholder="CÓDIGO" autocomplete="off"><button id="btnJoin" class="b-red">Entrar</button></div>
   </div>
   <div id="resumeBox" class="card-box col" style="display:none"></div>
+  <div class="card-box col">
+    <label class="dim small">🎓 Aprender e treinar (no seu celular, sem internet)</label>
+    <button id="btnTut" class="b-ghost">🧙 Tutorial guiado</button>
+    <div class="row"><span class="grow small">🤖 Jogar contra</span>
+      <select id="botCount" class="sel"><option value="1">1 bot</option><option value="2">2 bots</option><option value="3" selected>3 bots</option><option value="4">4 bots</option><option value="5">5 bots</option></select></div>
+    <div class="row"><button class="grow iconbtn" data-lv="facil">😊 Fácil</button><button class="grow iconbtn b-blue" data-lv="medio">😐 Médio</button><button class="grow iconbtn" data-lv="dificil">😈 Difícil</button></div>
+    <button id="btnBots" class="b-blue">🤖 Jogar contra bots</button>
+  </div>
   <button id="btnRules1" class="b-ghost">📜 Como jogar</button>
   <div class="dim small" style="text-align:center">2 a 10 jogadores · cada um no seu celular</div>
 </section>
@@ -206,6 +220,7 @@ body.vmode .opps.many .info{padding:.25rem .35rem .3rem;font-size:.85rem}
 </section>
 
 <!-- JOGO -->
+<div id="coach" style="display:none"><span class="coachIc">🧙</span><div id="coachTxt"></div></div>
 <section id="game" class="scr">
   <div class="top">
     <span class="code" id="gCode"></span>
@@ -246,6 +261,7 @@ body.vmode .opps.many .info{padding:.25rem .35rem .3rem;font-size:.85rem}
 <script src="engine.js"></script>
 <script src="net.js"></script>
 <script src="media.js"></script>
+<script src="bots.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -124,6 +124,10 @@
   }
   function newCode() { const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; let c = ''; for (let i = 0; i < 4; i++) c += L[Math.floor(Math.random() * L.length)]; return c; }
 
+  let trainLevel = 'medio';
+  document.querySelectorAll('[data-lv]').forEach(b => b.onclick = () => { trainLevel = b.dataset.lv; document.querySelectorAll('[data-lv]').forEach(x => x.classList.toggle('b-blue', x === b)); });
+  $('#btnTut').onclick = () => { const n = $('#nameIn').value.trim(); if (n) LS.setItem('ir_name', n); startOffline({ tutorial: true, bots: 2, level: 'facil' }); };
+  $('#btnBots').onclick = () => { const n = $('#nameIn').value.trim(); if (n) LS.setItem('ir_name', n); startOffline({ bots: +$('#botCount').value, level: trainLevel }); };
   $('#btnCreate').onclick = () => { const n = myName(); if (n) startHost(newCode(), n); };
   $('#btnJoin').onclick = () => {
     const n = myName(); if (!n) return;
@@ -144,10 +148,10 @@
     } catch (e) {}
   })();
 
-  function saveSession() { if (!qs.get('local')) LS.setItem('ir_session', JSON.stringify({ code: S.code, host: S.isHost, t: Date.now() })); }
+  function saveSession() { if (S.offline) return; if (!qs.get('local')) LS.setItem('ir_session', JSON.stringify({ code: S.code, host: S.isHost, t: Date.now() })); }
   function leave() {
     if (S.host) S.host.destroy(); if (S.client) S.client.destroy();
-    LS.removeItem('ir_session'); if (S.isHost) LS.removeItem('ir_game');
+    if (!S.offline) { LS.removeItem('ir_session'); if (S.isHost) LS.removeItem('ir_game'); }
     location.href = location.pathname + (qs.get('local') ? '?local=1' : '');
   }
   $('#btnLeave1').onclick = leave;
@@ -176,6 +180,112 @@
     broadcast(true);
   }
 
+  // ---------- TREINO: partida no próprio celular contra bots (sem internet) ----------
+  function startOffline(opts) {
+    const name = (LS.getItem('ir_name') || $('#nameIn').value.trim() || 'Você').slice(0, 14);
+    S.offline = true; S.tutorial = !!opts.tutorial; S.isHost = true; S.code = opts.tutorial ? 'TUTORIAL' : 'TREINO'; S.hostId = token;
+    S.G = new Game(); S.G.setMode('digital');
+    S.G.cfg = Object.assign({}, Intriga.DEFAULT_CFG, { acao: 0, duvida: opts.tutorial ? 0 : 30, bloqueio: opts.tutorial ? 0 : 30, perder: 0, troca: 0 });
+    S.G.addPlayer(token, name);
+    S.brains = {};
+    const names = Bots.NAMES.slice().sort(() => Math.random() - .5);
+    for (let i = 0; i < opts.bots; i++) { const id = 'bot' + i; S.G.addPlayer(id, '🤖 ' + names[i]); S.brains[id] = new Bots.Brain(opts.level); }
+    if (!S.tutorial) S.G.shuffleOrder();
+    S.G.start();
+    $('#gCode').classList.add('offline');
+    setConn(true);
+    document.body.classList.toggle('tut', S.tutorial);
+    setInterval(() => { S.G.tick(); broadcast(); }, 500);
+    setInterval(botTick, 250);
+    broadcast(true);
+    if (S.tutorial) tutorialIntro();
+  }
+  let botBusy = false;
+  function botTick() {
+    if (botBusy || !S.offline) return;
+    const G = S.G;
+    Object.values(S.brains).forEach(b => b.observe(G));
+    const id = Object.keys(S.brains).find(id => S.brains[id].decide(G, id));
+    if (!id) return;
+    botBusy = true;
+    const slow = S.tutorial ? 1.6 : 1;
+    const wait = (G.phase === 'action' ? 900 + Math.random() * 900 : 600 + Math.random() * 1100) * slow;
+    setTimeout(() => {
+      botBusy = false;
+      const m = S.brains[id] && S.brains[id].decide(G, id);
+      if (!m) return;
+      const r = G.handle(id, m);
+      if (!r || !r.ok) { if (m.t === 'act') G.handle(id, { t: 'act', action: 'trabalhar' }); else if (m.t === 'respond') G.handle(id, { t: 'respond', kind: 'pass' }); }
+      broadcast();
+    }, wait);
+  }
+
+  // ---------- TUTORIAL ----------
+  function tutorialIntro() {
+    const slides = [
+      ['🏰 Bem-vindo à corte!', 'Eu sou o <b>Mestre Aldo</b> e vou te ensinar jogando. Você está numa mesa com 2 bots.<br><br>🎯 <b>Objetivo:</b> ser o último com cartas. Cada um começa com <b>2 cartas escondidas</b> (suas vidas) e <b>2 ouros</b>.'],
+      ['🃏 Suas cartas', 'Cada carta é um personagem com um poder. Mas atenção: <b>qualquer um pode dizer que tem qualquer personagem</b>! Na sua vez você escolhe uma ação, e pode ser verdade… ou blefe. 😏'],
+      ['❗ Duvido!', 'Quando alguém diz ser um personagem, você pode <b>duvidar</b>. Se ele estava blefando, perde uma carta. Se ele tinha a carta, <b>quem duvidou</b> perde uma carta.<br><br>Vou te dar dicas a cada jogada, olhando as cartas que você tirou. No tutorial não tem cronômetro: vá com calma!'],
+    ];
+    let i = 0;
+    const draw = () => {
+      openSheet('user-intro', `<h2>${slides[i][0]}</h2><p style="line-height:1.45">${slides[i][1]}</p>
+        <div class="dim small" style="text-align:center">${i + 1} de ${slides.length}</div>
+        <div class="btns"><button class="b-blue" id="tutNext">${i < slides.length - 1 ? 'Próximo →' : 'Começar a partida ⚔️'}</button></div>`);
+      $('#tutNext').onclick = () => { if (++i < slides.length) draw(); else closeSheet(); };
+    };
+    draw();
+  }
+  const rname = r => `${ROLES[r].icone} <b>${ROLES[r].nome}</b>`;
+  function coachTip(v) {
+    const meP = v.players.find(p => p.id === token); if (!meP) return '';
+    const cards = v.me.cards, has = r => cards.includes(r);
+    const P = v.pending, a = v.ask;
+    const others = v.players.filter(p => p.id !== token && p.hidden > 0);
+    if (v.phase === 'over') return v.winner === token ? '🎉 <b>Parabéns, você venceu!</b> Agora você já sabe jogar. Volte ao início e jogue contra os bots no nível Médio ou Difícil!' : '😅 Dessa vez não deu. Toque em <b>Jogar de novo</b> e tente outra vez: blefar e duvidar na hora certa é o segredo!';
+    if (!meP.hidden) return '☠️ Você foi eliminado. Observe como os bots terminam a partida e depois tente de novo!';
+    if (v.phase === 'lose' && v.loser.id === token) return `💀 Você precisa entregar uma carta. Dica: fique com a que mais te ajuda. Hoje você tem ${cards.map(rname).join(' e ')}.`;
+    if (v.phase === 'exchange' && v.exchange.mine) return '🃏 <b>Truque:</b> você puxou 2 cartas do baralho. Escolha as que quer manter, as outras voltam pro baralho. Ninguém vê o que você escolheu!';
+    if (a && a.who.includes(token) && !a.passed.includes(token)) {
+      if (v.phase === 'block') {
+        const r = a.roles[0];
+        return `🎯 <b>Você é o alvo</b> de ${ACTIONS[P.action].nome}! Você pode bloquear dizendo ser ${rname(r)}. ` + (has(r) ? 'E você tem essa carta, então bloqueie sem medo!' : 'Você <b>não</b> tem essa carta: bloquear seria blefe. Se duvidarem, você perde uma carta. Se a ação for fraca, pode só deixar passar.');
+      }
+      const role = a.role, total = Intriga.copiesFor(v.players.length);
+      const mine = cards.filter(r => r === role).length;
+      const lost = v.players.reduce((s, p) => s + p.lost.filter(r => r === role).length, 0);
+      const left = total - mine - lost;
+      const who = v.players.find(p => p.id === a.claimer).name;
+      if (left <= 0) return `🔍 ${esc(who)} diz ser ${rname(role)}, mas existem só ${total} no jogo: ${mine} estão na sua mão e ${lost} já foram perdidas. <b>Com certeza é blefe: toque em Duvido!</b>`;
+      const base = `🤔 ${esc(who)} diz ser ${rname(role)}. Existem ${total} no jogo${mine ? `, você tem ${mine}` : ''}${lost ? `, ${lost} já foram perdidas` : ''}. `;
+      if (v.phase === 'challengeBlock') return base + 'Se ele estiver blefando e você duvidar, o bloqueio cai e sua ação acontece. Se ele tiver a carta, você perde uma carta.';
+      return base + 'Se acha que é blefe, toque em <b>Duvido!</b> Se errar, você perde uma carta. Na dúvida, deixe passar.';
+    }
+    if (v.phase === 'action' && meP.turn) {
+      const intro = `⚔️ <b>Sua vez!</b> Suas cartas: ${cards.map(rname).join(' e ')}. `;
+      if (meP.gold >= 10) return intro + 'Com 10 ouros ou mais, a <b>🔥 Rebelião</b> é obrigatória.';
+      if (meP.gold >= 7) return intro + 'Você tem 7 ouros: faça uma <b>🔥 Rebelião</b>! Ela tira uma carta de alguém e ninguém pode impedir.';
+      if (has('curandeiro') && meP.lost.length && !meP.cured && meP.gold >= 5) return intro + 'Você perdeu uma carta e tem o Curandeiro: use a <b>🌿 Cura</b> para recuperar uma!';
+      if (has('envenenadora') && meP.gold >= 3) return intro + 'Você tem a Envenenadora: o <b>🧪 Veneno</b> (3 ouros) tira uma carta de alguém. Só o Curandeiro bloqueia.';
+      if (has('mercador')) return intro + 'Você tem o Mercador: use <b>🪙 Comércio</b> e ganhe 3 ouros. Se alguém duvidar, ele é que perde uma carta!';
+      if (has('ladra') && others.some(p => p.gold >= 2)) return intro + 'Você tem a Ladra: o <b>🗡️ Furto</b> tira 2 ouros de alguém. Cuidado, a Guarda bloqueia.';
+      if (has('vidente')) return intro + 'Você tem a Vidente: a <b>🔮 Visão</b> dá +1 ouro e você espia uma carta de alguém. Informação é poder!';
+      if (has('bobo')) return intro + 'Você tem o Bobo: o <b>🃏 Truque</b> troca suas cartas com o baralho, se não gostou delas.';
+      return intro + 'Nenhuma das suas cartas dá ouro rápido. Você pode <b>⚒️ Trabalhar</b> (+1, seguro) ou <b>blefar</b>: usar Comércio mesmo sem o Mercador. Se ninguém duvidar, você ganha 3!';
+    }
+    if (a && P && P.actor === token && v.phase === 'challengeAction') return '⏳ Agora os bots decidem se duvidam de você…';
+    if (v.phase === 'block' && P && P.actor === token) return '⏳ O alvo está decidindo se bloqueia…';
+    const cur = v.players.find(p => p.turn);
+    return `👀 Vez de ${esc(cur ? cur.name : '')}. Preste atenção no que cada um diz ser: isso ajuda a pegar blefes depois!`;
+  }
+  function renderCoach(v) {
+    const box = $('#coach');
+    if (!S.tutorial) { box.style.display = 'none'; return; }
+    box.style.display = '';
+    const t = coachTip(v);
+    if (box.dataset.t !== t) { box.dataset.t = t; $('#coachTxt').innerHTML = t; box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash'); }
+  }
+
   function hostReceive(pid, msg, reply) {
     if (!msg || !pid) return;
     const G = S.G;
@@ -198,7 +308,8 @@
   function hostLocal(msg) {
     const G = S.G;
     if (msg.t === 'start' || msg.t === 'again') {
-      if (msg.t === 'again') { G.players = G.players.filter(p => p.connected); G.phase = 'lobby'; G.bump(); }
+      if (msg.t === 'again' && S.offline) { G.phase = 'lobby'; if (!S.tutorial) G.shuffleOrder(); G.start(); }
+      else if (msg.t === 'again') { G.players = G.players.filter(p => p.connected); G.phase = 'lobby'; G.bump(); }
       else { const r = G.start(); if (!r.ok) toast(r.erro); }
     } else if (msg.t === 'mode') { G.setMode(msg.mode);
     } else if (msg.t === 'cfg') { G.setCfg(msg.k, msg.v);
@@ -220,7 +331,7 @@
     const peers = S.host ? S.host.peerMap(token) : {};
     S.peers = peers;
     S.host && S.host.each((pid, send) => send({ t: 'state', v: Object.assign(G.view(pid), { host: token, code: S.code }), now, peers, av: S.avState }));
-    try { LS.setItem('ir_game', JSON.stringify({ code: S.code, g: G })); } catch (e) {}
+    if (!S.offline) try { LS.setItem('ir_game', JSON.stringify({ code: S.code, g: G })); } catch (e) {}
     saveSession();
     gotView(Object.assign(G.view(token), { host: token, code: S.code }), now);
   }
@@ -452,6 +563,7 @@
     v.ann.forEach(m => { if (m.k > lastAnnK) { lastAnnK = m.k; toast('<b style="font-size:1.15rem">' + esc(m.t) + '</b>', 5000); beep(440, .15); } });
 
     renderSheets(v, meP);
+    renderCoach(v);
     tickTimer();
   }
 
@@ -579,7 +691,7 @@
       if (win) { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, .25), i * 140)); }
       openSheet(kind, `<div class="over"><div class="crown">${win ? '👑' : '🏰'}</div><h2>${win ? 'Você conquistou o trono!' : pn(v, v.winner) + ' conquistou o trono!'}</h2>
         <p class="dim">Partida ${v.round} encerrada.</p></div>
-        <div class="btns">${S.isHost ? '<button class="b-red" id="again">⚔️ Jogar de novo (voltar à sala)</button>' : '<div class="dim" style="text-align:center">Esperando o anfitrião começar outra…</div>'}
+        <div class="btns">${S.isHost ? (S.offline ? '<button class="b-red" id="again">⚔️ Jogar de novo</button>' : '<button class="b-red" id="again">⚔️ Jogar de novo (voltar à sala)</button>') : '<div class="dim" style="text-align:center">Esperando o anfitrião começar outra…</div>'}
         <button class="b-ghost" id="seeLog">📜 Ver histórico</button><button class="b-ghost" id="quit">Sair</button></div>`, key);
       if ($('#again')) $('#again').onclick = () => send({ t: 'again' });
       $('#seeLog').onclick = openLog; $('#quit').onclick = leave;
