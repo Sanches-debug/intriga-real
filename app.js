@@ -37,6 +37,8 @@
   }
   function openSheet(kind, html, key) {
     sheetKind = kind; sheetKey = key || null;
+    // nas janelas da partida, sempre tem um atalho para as regras
+    if (kind.startsWith('auto') || kind === 'user-target' || kind === 'user-confirm') html = '<div style="text-align:right;margin:-.3rem 0 -.6rem"><button class="iconbtn b-ghost" data-rules>❓ Como jogar</button></div>' + html;
     $('#sheet').innerHTML = html; $('#sheetBg').classList.add('on');
   }
   function closeSheet() { sheetKind = null; sheetKey = null; $('#sheetBg').classList.remove('on'); $('#sheet').innerHTML = ''; }
@@ -56,8 +58,11 @@
       const bl = R.bloqueia.length ? `<br><span class="dim">Bloqueia: ${R.bloqueia.map(a => ACTIONS[a].nome).join(', ')}</span>` : '';
       return `<div class="rrow"><div class="ic">${R.icone}</div><div><b>${R.nome}</b> — <b>${A.nome}</b>${A.custo ? ` (custa ${A.custo})` : ''}: ${A.desc}${bl}</div></div>`;
     }).join('');
-    return `<div class="rules"><h2>📜 Como jogar</h2>
+    return `<div class="rules"><div class="row" style="position:sticky;top:-1.1rem;background:var(--bg2);padding:.3rem 0;z-index:2"><h2 class="grow" style="text-align:left;margin:0">📜 Como jogar</h2><button class="iconbtn b-ghost" data-close>✕</button></div>
     <p>Você é um nobre tramando pelo trono. Cada jogador recebe <b>2 cartas escondidas</b> (suas vidas) e <b>2 ouros</b>. Perdeu as duas cartas, está fora. <b>O último com cartas vence.</b></p>
+    <h3>Personagens</h3>
+    <p>Qualquer um pode usar a ação de qualquer personagem, <b>tendo a carta ou não</b>. É aí que entra o blefe!</p>
+    <div class="rtab">${roles}</div>
     <h3>🗣️ Modo Mesa (juntos)</h3>
     <ul><li>Na sua vez, <b>anuncie a ação em voz alta</b> ("Furto no Zé!") e depois toque nela no app.</li>
     <li>Aí aparece no celular de todo mundo a opção de <b>Duvidar</b>, e o alvo pode <b>Bloquear</b>. Pode falar e provocar à vontade, mas quem decide é o botão.</li>
@@ -68,9 +73,6 @@
       <div class="rrow"><div class="ic">⚒️</div><div><b>Trabalhar</b>: +1 ouro. Ninguém pode duvidar nem bloquear.</div></div>
       <div class="rrow"><div class="ic">🔥</div><div><b>Rebelião</b> (custa 7): o alvo perde uma carta. Ninguém impede. Com <b>10 ouros ou mais</b> você é obrigado a fazer a Rebelião.</div></div>
     </div>
-    <h3>Personagens</h3>
-    <p>Qualquer um pode usar a ação de qualquer personagem, <b>tendo a carta ou não</b>. É aí que entra o blefe!</p>
-    <div class="rtab">${roles}</div>
     <h3>Duvidar ❗</h3>
     <p>Quando alguém diz ser um personagem (para agir ou bloquear), qualquer jogador pode <b>duvidar</b>:</p>
     <ul><li>Se a pessoa <b>tinha</b> a carta, ela mostra, troca por outra do baralho, e <b>quem duvidou perde uma carta</b>.</li>
@@ -87,9 +89,15 @@
     <li>Quem cria a sala precisa manter o app aberto: o jogo roda no celular dele.</li></ul>
     </div><div class="btns"><button class="b-blue" data-close>Entendi</button></div>`;
   }
-  function openRules() { openSheet('user-rules', rulesHtml()); }
+  // as regras abrem numa camada própria, por cima de tudo, sem atrapalhar a partida
+  function openRules() {
+    const bg = $('#rulesBg');
+    $('#rulesBox').innerHTML = rulesHtml().replaceAll('data-close', 'data-rclose');
+    bg.classList.add('on'); $('#rulesBox').scrollTop = 0;
+  }
+  $('#rulesBg').addEventListener('click', e => { if (e.target.id === 'rulesBg' || e.target.closest('[data-rclose]')) $('#rulesBg').classList.remove('on'); });
   ['#btnRules1', '#btnRules2', '#btnRules3'].forEach(b => $(b).onclick = openRules);
-  $('#sheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeSheet(); });
+  $('#sheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeSheet(); if (e.target.closest('[data-rules]')) openRules(); });
 
   // ---------- início ----------
   $('#nameIn').value = LS.getItem('ir_name') || '';
