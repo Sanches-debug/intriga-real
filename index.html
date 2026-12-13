@@ -43,22 +43,24 @@ h2{margin:.3rem 0 .6rem;font-size:1.3rem}
 .pitem{display:flex;align-items:center;gap:.6rem;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:.6rem .8rem}
 .pitem .grow{font-weight:600}
 .ord{color:var(--blue);min-width:1.6rem}
-.clock{position:relative;width:52px;height:52px;flex:none}
+.clock{position:relative;width:30px;height:30px;flex:none}
 .clock svg{width:100%;height:100%;transform:rotate(-90deg)}
-.clock circle{fill:none;stroke-width:5}
+.clock circle{fill:none;stroke-width:6}
 .clock .cbg{stroke:#23233a}
-.clock .cfg{stroke:var(--blue);stroke-linecap:round;stroke-dasharray:150.8;transition:stroke-dashoffset .25s linear,stroke .3s;filter:drop-shadow(0 0 4px #1f6bff99)}
-.clock .cnum{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:1.05rem;font-weight:700}
-.clock.urgent .cfg{stroke:var(--red);filter:drop-shadow(0 0 6px #e8263dcc)}
+.clock .cfg{stroke:var(--blue);stroke-linecap:round;stroke-dasharray:150.8;transition:stroke-dashoffset .25s linear,stroke .3s}
+.clock .cnum{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:.72rem;font-weight:700}
+.clock.urgent .cfg{stroke:var(--red)}
 .clock.urgent{animation:pulse .5s ease-in-out infinite alternate}
 .clock.urgent .cnum{color:#ff6b7d}
-.clock.inf .cfg{stroke:#3a3a58;filter:none}
-.clock.inf .cnum{font-size:1.5rem;color:var(--dim)}
-@keyframes pulse{to{transform:scale(1.12)}}
+.clock.inf svg{animation:spin 1.1s linear infinite}
+.clock.inf .cfg{stroke-dasharray:38 113 !important;stroke-dashoffset:0 !important;transition:none}
+.clock.inf .cnum{font-size:.85rem;color:var(--dim)}
+@keyframes pulse{to{transform:scale(1.1)}}
+@keyframes spin{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
+.clockpill{display:inline-flex;align-items:center;gap:.45rem;background:var(--bg3);border-radius:99px;padding:.18rem .7rem .18rem .2rem;margin-bottom:.4rem}
+#clockLbl{font-size:.8rem;color:var(--dim)}
 #clockLbl b{color:var(--txt)}
-.clock.big{width:66px;height:66px}.clock.big .cnum{font-size:1.35rem}.clock.big.inf .cnum{font-size:1.8rem}
-#clockLbl{font-size:.95rem}
-.clockLbl2{font-size:.85rem;color:var(--dim);margin-left:.5rem}
+.clockLbl2{font-size:.8rem;color:var(--dim);margin-left:.45rem}
 .tag{font-size:.7rem;padding:.15rem .5rem;border-radius:99px;background:var(--bg3);color:var(--dim)}
 .tag.host{background:#1f6bff33;color:#8fb3ff}
 /* game */
@@ -186,7 +188,7 @@ h2{margin:.3rem 0 .6rem;font-size:1.3rem}
     <button class="iconbtn" id="btnRules3">❓ Como jogar</button>
   </div>
   <div class="opps" id="opps"></div>
-  <div class="status"><div id="clockRow" class="row" style="display:none;justify-content:center;margin-bottom:.45rem"><div class="clock big"><svg viewBox="0 0 56 56"><circle class="cbg" cx="28" cy="28" r="24"/><circle class="cfg" cx="28" cy="28" r="24"/></svg><b class="cnum"></b></div><span id="clockLbl" class="small dim"></span></div><div id="statusTxt"></div></div>
+  <div class="status"><div id="clockRow" class="clockpill" style="display:none"><div class="clock"><svg viewBox="0 0 56 56"><circle class="cbg" cx="28" cy="28" r="24"/><circle class="cfg" cx="28" cy="28" r="24"/></svg><b class="cnum"></b></div><span id="clockLbl" class="small dim"></span></div><div id="statusTxt"></div></div>
   <div class="lastlog" id="lastLog"></div>
   <div class="me" id="meBox">
     <div class="row"><b id="myName" class="grow"></b><span class="gold" id="myGold"></span></div>

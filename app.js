@@ -561,7 +561,7 @@
     const row = $('#clockRow');
     const timed = v.phase in PH_LBL;
     if (!timed) { row.style.display = 'none'; return; }
-    row.style.display = '';
+    row.style.display = 'inline-flex';
     const c = v.cfg || Intriga.DEFAULT_CFG;
     const totalS = { lose: c.perder, exchange: c.troca, block: c.bloqueio, action: c.acao }[v.phase] ?? c.duvida;
     let txt, frac, urgent = false, inf = !v.deadline;
