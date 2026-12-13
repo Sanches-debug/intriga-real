@@ -86,6 +86,13 @@
       this.cfg[k] = val; this.bump();
     }
     dl(k) { const s = (this.cfg || DEFAULT_CFG)[k]; return s ? this.now() + s * 1000 : null; }
+    movePlayer(id, d) {
+      if (this.phase !== 'lobby') return;
+      const i = this.players.findIndex(p => p.id === id), j = i + d;
+      if (i < 0 || j < 0 || j >= this.players.length) return;
+      [this.players[i], this.players[j]] = [this.players[j], this.players[i]]; this.bump();
+    }
+    shuffleOrder() { if (this.phase === 'lobby') { shuffle(this.players, this.rnd); this.bump(); } }
     setMode(m) { if (this.phase === 'lobby' && (m === 'mesa' || m === 'digital')) { this.mode = m; this.bump(); } }
     setConnected(id, c) { const p = this.get(id); if (p) { p.connected = c; this.bump(); } }
 
@@ -95,7 +102,7 @@
       this.deck = [];
       ROLE_IDS.forEach(r => { for (let i = 0; i < copiesFor(n); i++) this.deck.push(r); });
       shuffle(this.deck, this.rnd);
-      shuffle(this.players, this.rnd); // ordem aleatória da mesa
+      // a ordem de jogo é a da lista da sala (o anfitrião arruma como estão sentados ou sorteia)
       this.players.forEach(p => {
         p.cards = [this.deck.pop(), this.deck.pop()]; p.lost = []; p.gold = 2;
         p.jailed = false; p.cured = false; p.mustLose = 0; p.mex = null;

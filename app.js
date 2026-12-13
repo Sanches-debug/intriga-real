@@ -67,7 +67,7 @@
     <ul><li>Na sua vez, <b>anuncie a ação em voz alta</b> ("Furto no Zé!") e depois toque nela no app.</li>
     <li>Aí aparece no celular de todo mundo a opção de <b>Duvidar</b>, e o alvo pode <b>Bloquear</b>. Pode falar e provocar à vontade, mas quem decide é o botão.</li>
     <li>O app resolve tudo: quem tinha a carta, quem perde carta, o ouro. O resultado aparece na tela de todos.</li>
-    <li>Suas cartas ficam viradas: toque nelas para espiar por 5 segundos.</li></ul>
+    <li>Suas cartas começam viradas: use o botão 👁️ Mostrar/Esconder cartas. Elas ficam do jeito que você deixar.</li></ul>
     <h3>Na sua vez, faça UMA ação</h3>
     <div class="rtab">
       <div class="rrow"><div class="ic">⚒️</div><div><b>Trabalhar</b>: +1 ouro. Ninguém pode duvidar nem bloquear.</div></div>
@@ -185,6 +185,8 @@
       else { const r = G.start(); if (!r.ok) toast(r.erro); }
     } else if (msg.t === 'mode') { G.setMode(msg.mode);
     } else if (msg.t === 'cfg') { G.setCfg(msg.k, msg.v);
+    } else if (msg.t === 'move') { G.movePlayer(msg.id, msg.d);
+    } else if (msg.t === 'shuffle') { G.shuffleOrder();
     } else if (msg.t === 'kick') {
       if (G.phase === 'lobby' && msg.id !== token) { G.players = G.players.filter(p => p.id !== msg.id); S.host.drop(msg.id); G.bump(); }
     } else {
@@ -244,14 +246,17 @@
     $('#lobbyCode').textContent = S.code;
     const n = v.players.length;
     $('#pcount').textContent = `(${n}/${MAX_PLAYERS})`;
-    $('#plist').innerHTML = v.players.map(p => `<div class="pitem"><span>${p.id === v.host ? '👑' : '🧑'}</span><span class="grow">${esc(p.name)}${p.id === token ? ' <span class="dim small">(você)</span>' : ''}</span>
+    $('#plist').innerHTML = v.players.map((p, i) => `<div class="pitem"><b class="ord">${i + 1}º</b><span>${p.id === v.host ? '👑' : '🧑'}</span><span class="grow">${esc(p.name)}${p.id === token ? ' <span class="dim small">(você)</span>' : ''}</span>
       ${p.id === v.host ? '<span class="tag host">anfitrião</span>' : ''}${!p.connected ? '<span class="tag">saiu</span>' : ''}
+      ${S.isHost ? `<button class="iconbtn b-ghost" data-mv="${esc(p.id)}" data-d="-1" ${i === 0 ? 'disabled' : ''}>▲</button><button class="iconbtn b-ghost" data-mv="${esc(p.id)}" data-d="1" ${i === n - 1 ? 'disabled' : ''}>▼</button>` : ''}
       ${S.isHost && p.id !== token ? `<button class="iconbtn b-ghost" data-kick="${esc(p.id)}">✕</button>` : ''}</div>`).join('');
+    $('#plist').querySelectorAll('[data-mv]').forEach(b => b.onclick = () => send({ t: 'move', id: b.dataset.mv, d: +b.dataset.d }));
+    $('#orderTools').style.display = S.isHost && n > 1 ? '' : 'none';
     $('#plist').querySelectorAll('[data-kick]').forEach(b => b.onclick = () => send({ t: 'kick', id: b.dataset.kick }));
     $('#modeMesa').classList.toggle('b-blue', v.mode === 'mesa'); $('#modeDig').classList.toggle('b-blue', v.mode === 'digital');
     $('#modeMesa').disabled = $('#modeDig').disabled = !S.isHost;
     $('#modeTxt').innerHTML = v.mode === 'mesa'
-      ? '🗣️ <b>Mesa (juntos):</b> na sua vez, anuncie a ação em voz alta para a mesa e depois confirme no app. Aí aparece para todo mundo a opção de Duvidar ou Bloquear, e o app resolve o resto. Suas cartas ficam viradas na tela (toque para espiar).'
+      ? '🗣️ <b>Mesa (juntos):</b> na sua vez, anuncie a ação em voz alta para a mesa e depois confirme no app. Aí aparece para todo mundo a opção de Duvidar ou Bloquear, e o app resolve o resto. Suas cartas começam viradas na tela: use o botão 👁️ para mostrar ou esconder.'
       : '📱 <b>Online (à distância):</b> tudo pelo app, com botões de Duvidar e Bloquear. Bom para jogar cada um na sua casa.';
     renderTimes(v);
     const bs = $('#btnStart');
@@ -269,6 +274,7 @@
       : `<b>${fmtT(cfg[k])}</b>`}</div>`).join('');
     $('#times').querySelectorAll('select').forEach(sel => sel.onchange = () => send({ t: 'cfg', k: sel.dataset.k, v: +sel.value }));
   }
+  $('#btnShuffle').onclick = () => send({ t: 'shuffle' });
   $('#modeMesa').onclick = () => send({ t: 'mode', mode: 'mesa' });
   $('#modeDig').onclick = () => send({ t: 'mode', mode: 'digital' });
   $('#btnStart').onclick = () => { beep(520, .1); send({ t: 'start' }); };
@@ -313,7 +319,8 @@
     if (meP) {
       $('#myName').innerHTML = `${esc(meP.name)} <span class="dim small">(você)</span>${meP.jailed ? ' <span class="badge">⛓️ preso</span>' : ''}`;
       $('#myGold').textContent = `🪙 ${meP.gold} ouro${meP.gold === 1 ? '' : 's'}`;
-      const hide = mesa && !peekT;
+      const hide = !cardsVisible(v.mode);
+      $('#btnEye').textContent = hide ? '👁️ Mostrar cartas' : '🙈 Esconder cartas';
       $('#myCards').innerHTML = (hide ? v.me.cards.map(() => '<div class="rc back"><div class="ic">👁️</div><div class="rn">Toque para ver</div></div>').join('') : v.me.cards.map(r => roleCard(r)).join(''))
         + meP.lost.map(r => roleCard(r, 'dead')).join('') || '<div class="dim">Sem cartas</div>';
       $('#mesaTools').style.display = 'none';
@@ -495,11 +502,16 @@
   }
   $('#btnLog').onclick = openLog;
 
+  // ---------- mostrar/esconder as próprias cartas (fica como o jogador deixar) ----------
+  function cardsVisible(mode) { const k = LS.getItem('ir_show_' + mode); return k === null ? mode !== 'mesa' : k === '1'; }
+  function toggleCards() { const m = S.view.mode; LS.setItem('ir_show_' + m, cardsVisible(m) ? '0' : '1'); renderGame(S.view); }
+  $('#btnEye').onclick = e => { e.stopPropagation(); toggleCards(); };
+
   // ---------- ferramentas do modo Mesa ----------
   $('#myCards').addEventListener('click', () => {
-    if (!S.view || S.view.mode !== 'mesa') return;
-    if (peekT) { clearTimeout(peekT); peekT = null; } else peekT = setTimeout(() => { peekT = null; S.view && renderGame(S.view); }, 5000);
-    renderGame(S.view);
+    if (!S.view) return;
+    if (cardsVisible('mesa')) return; // com as cartas à mostra, tocar nelas não esconde (use o botão)
+    toggleCards();
   });
   $('#btnPass').onclick = () => send({ t: 'm', op: 'pass' });
   function pickCardSheet(title, hint, op, after) {

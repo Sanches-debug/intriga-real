@@ -42,6 +42,7 @@ h2{margin:.3rem 0 .6rem;font-size:1.3rem}
 .plist{display:flex;flex-direction:column;gap:.4rem}
 .pitem{display:flex;align-items:center;gap:.6rem;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:.6rem .8rem}
 .pitem .grow{font-weight:600}
+.ord{color:var(--blue);min-width:1.6rem}
 .tag{font-size:.7rem;padding:.15rem .5rem;border-radius:99px;background:var(--bg3);color:var(--dim)}
 .tag.host{background:#1f6bff33;color:#8fb3ff}
 /* game */
@@ -147,7 +148,9 @@ h2{margin:.3rem 0 .6rem;font-size:1.3rem}
     <div id="times" class="col" style="gap:.4rem"></div>
   </div>
   <h2 style="margin-top:1.2rem">Jogadores <span id="pcount" class="dim"></span></h2>
+  <div class="dim small" style="margin:-.3rem 0 .5rem">A ordem da lista é a ordem de jogo: o 1º começa.</div>
   <div id="plist" class="plist"></div>
+  <div id="orderTools" class="row" style="margin-top:.5rem;display:none"><span class="dim small grow">Use ▲▼ para deixar na ordem em que vocês estão sentados.</span><button id="btnShuffle" class="iconbtn b-ghost">🔀 Sortear ordem</button></div>
   <div class="grow"></div>
   <div class="col" style="margin-top:1rem">
     <div id="lobbyMsg" class="dim small" style="text-align:center"></div>
@@ -171,6 +174,7 @@ h2{margin:.3rem 0 .6rem;font-size:1.3rem}
   <div class="lastlog" id="lastLog"></div>
   <div class="me" id="meBox">
     <div class="row"><b id="myName" class="grow"></b><span class="gold" id="myGold"></span></div>
+    <button id="btnEye" class="iconbtn b-ghost" style="width:100%;margin-top:.45rem"></button>
     <div class="mycards" id="myCards"></div>
   </div>
   <div id="mesaTools" class="row" style="display:none">
