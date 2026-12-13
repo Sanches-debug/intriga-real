@@ -47,7 +47,14 @@
       this.peer.on('connection', conn => {
         conn.on('open', () => this.conns.set(conn.peer, { conn, pid: null, id: conn.peer }));
         conn.on('data', d => this.gotData(conn.peer, d));
-        const bye = () => { const c = this.conns.get(conn.peer); if (c && c.conn === conn) { this.conns.delete(conn.peer); if (c.pid && this.onLeave) this.onLeave(c.pid); } };
+        const bye = () => {
+          const c = this.conns.get(conn.peer);
+          if (!c || c.conn !== conn) return;
+          this.conns.delete(conn.peer);
+          // só marca como "saiu" se a pessoa não tiver outra conexão ativa (ex.: já reconectou)
+          let still = false; this.conns.forEach(o => { if (o.pid === c.pid) still = true; });
+          if (c.pid && !still && this.onLeave) this.onLeave(c.pid);
+        };
         conn.on('close', bye); conn.on('error', bye);
       });
       this.peer.on('disconnected', () => { try { this.peer.reconnect(); } catch (e) {} });
@@ -63,6 +70,7 @@
     gotData(from, d) {
       const c = this.conns.get(from); if (!c) return;
       if (d && d.t === 'join') c.pid = d.token;
+      if (d && d.token && !c.pid) c.pid = d.token;
       if (this.onMessage) this.onMessage(c.pid, d, msg => this.sendTo(from, msg));
     }
     sendTo(peerId, msg) {
@@ -78,7 +86,7 @@
   class Client {
     constructor(code, hello, onMsg, onStatus) {
       this.code = code; this.hello = hello; this.onMsg = onMsg; this.onStatus = onStatus || (() => {});
-      this.alive = true; this.connected = false;
+      this.alive = true; this.connected = false; this.queue = []; this.lastMsg = Date.now();
       if (qs.get('local')) {
         const me = 'c-' + Math.random().toString(36).slice(2);
         this.bus = new LocalBus(me);
@@ -87,6 +95,12 @@
         setTimeout(() => { this.send(this.hello()); this.onStatus('ok'); }, 50);
         return;
       }
+      // batimento: se o anfitrião sumir por 12s, reconecta sozinho
+      this.hb = setInterval(() => {
+        if (!this.alive) return;
+        if (this.conn && this.conn.open) { try { this.conn.send({ t: 'ping', token: this.hello().token }); } catch (e) {} }
+        if (this.connected && Date.now() - this.lastMsg > 12000) { this.connected = false; this.onStatus('caiu'); this.lastMsg = Date.now(); this.connect(); }
+      }, 4000);
       this.peer = new Peer(undefined, peerOptions());
       this.peer.on('open', () => this.connect());
       this.peer.on('disconnected', () => { if (this.alive) try { this.peer.reconnect(); } catch (e) {} });
@@ -100,8 +114,12 @@
       if (!this.alive) return;
       if (this.conn) try { this.conn.close(); } catch (e) {}
       const conn = this.conn = this.peer.connect(PREFIX + this.code, { reliable: true });
-      conn.on('open', () => { this.connected = true; this.onStatus('ok'); this.send(this.hello()); });
-      conn.on('data', d => this.onMsg(d));
+      conn.on('open', () => {
+        this.connected = true; this.lastMsg = Date.now(); this.onStatus('ok');
+        conn.send(this.hello());
+        const q = this.queue; this.queue = []; q.forEach(m => conn.send(m)); // envia o que ficou guardado
+      });
+      conn.on('data', d => { this.lastMsg = Date.now(); this.onMsg(d); });
       const lost = () => { if (this.conn !== conn) return; this.connected = false; this.onStatus('caiu'); this.retry(); };
       conn.on('close', lost); conn.on('error', lost);
     }
@@ -116,9 +134,10 @@
     }
     send(m) {
       if (this.bus) return this.bus.send(PREFIX + this.code, m);
-      if (this.conn && this.conn.open) this.conn.send(m);
+      if (this.conn && this.conn.open) { try { this.conn.send(m); return; } catch (e) {} }
+      if (m.t !== 'ping' && m.t !== 'join') { this.queue.push(m); if (this.queue.length > 5) this.queue.shift(); }
     }
-    destroy() { this.alive = false; try { this.peer && this.peer.destroy(); } catch (e) {} }
+    destroy() { this.alive = false; clearInterval(this.hb); try { this.peer && this.peer.destroy(); } catch (e) {} }
   }
 
   root.Net = { Host, Client };

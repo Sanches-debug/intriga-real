@@ -26,7 +26,7 @@
     truque:    { nome: 'Truque',     custo: 0, role: 'bobo',         alvo: false, bloqueio: [], desc: 'Compre 2 cartas do baralho e devolva 2.' },
   };
 
-  const RESPONSE_MS = 20000;   // tempo pra duvidar/bloquear
+  const RESPONSE_MS = 25000;   // tempo pra duvidar/bloquear
   const MUST_REBEL = 10;       // com 10+ ouros, a Rebelião é obrigatória
   const MAX_PLAYERS = 10;
 
@@ -48,6 +48,8 @@
       this.priv = {};         // id -> [mensagens privadas]
       this.seq = 0;           // muda a cada alteração
       this.round = 0;
+      this.mode = 'mesa';     // 'mesa' (presencial, app de apoio) ou 'digital'
+      this.ann = [];          // anúncios para todos (cartas mostradas etc.)
     }
 
     // ---------- lobby ----------
@@ -66,6 +68,7 @@
       p.connected = false;
       this.bump();
     }
+    setMode(m) { if (this.phase === 'lobby' && (m === 'mesa' || m === 'digital')) { this.mode = m; this.bump(); } }
     setConnected(id, c) { const p = this.get(id); if (p) { p.connected = c; this.bump(); } }
 
     start() {
@@ -77,10 +80,10 @@
       shuffle(this.players, this.rnd); // ordem aleatória da mesa
       this.players.forEach(p => {
         p.cards = [this.deck.pop(), this.deck.pop()]; p.lost = []; p.gold = 2;
-        p.jailed = false; p.cured = false;
+        p.jailed = false; p.cured = false; p.mustLose = 0; p.mex = null;
       });
       if (n === 2) this.players[0].gold = 1; // quem começa no duelo leva 1 a menos
-      this.log = []; this.priv = {}; this.winner = null; this.round++;
+      this.log = []; this.priv = {}; this.ann = []; this.winner = null; this.round++;
       this.turn = 0;
       this.say(`⚔️ A partida começou com ${n} jogadores. ${this.players[0].name} começa.`);
       this.beginTurn();
@@ -112,7 +115,7 @@
         }
         break;
       }
-      this.phase = 'action';
+      this.phase = this.mode === 'mesa' ? 'mesa' : 'action';
       this.deadline = null;
       this.turnStarted = this.now();
       this.bump();
@@ -170,11 +173,10 @@
     // janela em que todos podem duvidar
     openChallenge(kind, claimer, role) {
       const who = this.alivePlayers().filter(p => p.id !== claimer).map(p => p.id);
-      this.ask = { kind, claimer, role, who, passed: [] };
+      this.ask = { kind, claimer, role, who, passed: [], n: (this.askN = (this.askN || 0) + 1) };
       this.phase = kind === 'acao' ? 'challengeAction' : 'challengeBlock';
       this.deadline = this.now() + RESPONSE_MS;
       this.bump();
-      this.autoPassDisconnected();
     }
 
     afterActionChallenge() {
@@ -183,11 +185,10 @@
       if (!this.alive(actor)) return this.endTurn();
       const t = P.target ? this.get(P.target) : null;
       if (A.bloqueio.length && t && this.alive(t)) {
-        this.ask = { kind: 'bloqueio', who: [t.id], passed: [], roles: A.bloqueio };
+        this.ask = { kind: 'bloqueio', who: [t.id], passed: [], roles: A.bloqueio, n: (this.askN = (this.askN || 0) + 1) };
         this.phase = 'block';
         this.deadline = this.now() + RESPONSE_MS;
         this.bump();
-        this.autoPassDisconnected();
         return;
       }
       this.resolve();
@@ -256,7 +257,7 @@
       this.loseQ = this.loseQ || [];
       this.thenStep = then;
       if (!this.alive(p)) return this.continueStep();
-      if (p.cards.length === 1 || !p.connected) return this.doLose(p, 0, why);
+      if (p.cards.length === 1) return this.doLose(p, 0, why);
       this.phase = 'lose';
       this.loser = { id, why };
       this.deadline = this.now() + 45000;
@@ -356,18 +357,13 @@
     }
 
     // ---------- tempo ----------
-    autoPassDisconnected() {
-      if (!this.ask) return;
-      const ph = this.phase;
-      this.ask.who.forEach(id => {
-        if (this.phase !== ph || !this.ask) return;
-        const p = this.get(id);
-        if (p && !p.connected && !this.ask.passed.includes(id)) this.respond(id, 'pass');
-      });
-    }
-
     tick() {
       const now = this.now();
+      if (this.phase === 'mesa') return;
+      if (this.phase === 'lose' && this.loser) {
+        const lp = this.get(this.loser.id);
+        if (lp && !lp.connected && now > this.deadline - 30000) return this.chooseLose(lp.id, 0);
+      }
       if (this.phase === 'action') {
         const p = this.current();
         if (p && !p.connected && now - this.turnStarted > 20000) this.autoAct(p);
@@ -395,23 +391,110 @@
       this.act(p.id, 'trabalhar');
     }
 
+    // ---------- MODO MESA: tudo é falado na mesa, o app só guarda cartas e ouro ----------
+    announce(t) { this.ann.push({ t, k: ++this.seq }); if (this.ann.length > 20) this.ann.shift(); }
+    nextTurn() { this.turn = (this.turn + 1) % this.players.length; this.beginTurn(); }
+
+    mesa(id, m) {
+      if (this.phase !== 'mesa') return this.err('A partida não está em andamento.');
+      const p = this.get(id); if (!p) return this.err('?');
+      const t = m.target ? this.get(m.target) : null;
+      const n = Math.floor(+m.n || 0);
+      if (p.mex && (m.op === 'lose' || m.op === 'prove')) return this.err('Termine o Truque primeiro.');
+      switch (m.op) {
+        case 'action': {
+          const A = ACTIONS[m.action]; if (!A) return this.err('?');
+          if (this.current() !== p) return this.err('Não é a sua vez.');
+          if (!this.alive(p)) return this.err('Você está fora.');
+          if (p.gold >= MUST_REBEL && m.action !== 'rebeliao') return this.err('Com 10 ouros ou mais, só a Rebelião.');
+          if (p.gold < A.custo) return this.err(`Precisa de ${A.custo} ouros.`);
+          if (A.alvo && (!t || t === p || !this.alive(t))) return this.err('Escolha um alvo válido.');
+          if (m.action === 'cura' && (p.cured || !p.lost.length || p.cards.length >= 2)) return this.err('Você não pode se curar agora.');
+          p.gold -= A.custo;
+          switch (m.action) {
+            case 'trabalhar': p.gold += 1; this.say(`⚒️ ${p.name} trabalhou: +1 ouro.`); break;
+            case 'comercio': p.gold += 3; this.say(`🪙 ${p.name} fez Comércio: +3 ouros.`); break;
+            case 'furto': { const k = Math.min(2, t.gold); t.gold -= k; p.gold += k; this.say(`🗡️ ${p.name} furtou ${k} de ${t.name}.`); break; }
+            case 'prisao': t.jailed = true; this.say(`⛓️ ${p.name} prendeu ${t.name} (pagou 3). ${t.name} perde a próxima vez.`); break;
+            case 'veneno': t.mustLose = (t.mustLose || 0) + 1; this.say(`🧪 ${p.name} envenenou ${t.name} (pagou 3). ${t.name} perde uma carta.`); break;
+            case 'rebeliao': t.mustLose = (t.mustLose || 0) + 1; this.say(`🔥 ${p.name} fez Rebelião contra ${t.name} (pagou 7). ${t.name} perde uma carta.`); break;
+            case 'cura': if (this.deck.length) { p.cards.push(this.deck.pop()); p.cured = true; } this.say(`🌿 ${p.name} se curou (pagou 5) e recuperou uma carta.`); break;
+            case 'visao': {
+              p.gold += 1;
+              const r = t.cards[Math.floor(this.rnd() * t.cards.length)];
+              this.say(`🔮 ${p.name} usou Visão em ${t.name}: +1 ouro e espiou uma carta.`);
+              this.tell(p.id, `🔮 ${t.name} tem ${ROLES[r].icone} ${this.rn(r)}.`);
+              this.tell(t.id, `🔮 ${p.name} espiou sua carta ${ROLES[r].icone} ${this.rn(r)}.`);
+              break;
+            }
+            case 'truque': {
+              const drawn = []; for (let i = 0; i < 2 && this.deck.length; i++) drawn.push(this.deck.pop());
+              p.mex = p.cards.concat(drawn); p.mexKeep = p.cards.length;
+              this.say(`🃏 ${p.name} fez o Truque e está trocando cartas com o baralho.`); break;
+            }
+          }
+          this.bump(); this.checkWin() || this.nextTurn();
+          return { ok: true };
+        }
+        case 'pass':
+          if (this.current() !== p) return this.err('Não é a sua vez.');
+          this.say(`⏭️ ${p.name} passou a vez.`); this.nextTurn(); return { ok: true };
+        case 'pay':
+          if (n < 1 || n > p.gold) return this.err('Ouro insuficiente.');
+          p.gold -= n; this.say(`💸 ${p.name} pagou ${n} ao banco.`); this.bump(); return { ok: true };
+        case 'gain':
+          if (n < 1 || n > 3) return this.err('?');
+          p.gold += n; this.say(`🪙 ${p.name} pegou ${n} do banco.`); this.bump(); return { ok: true };
+        case 'give':
+          if (!t || t === p || n < 1 || n > p.gold) return this.err('Não dá.');
+          p.gold -= n; t.gold += n; this.say(`🤝 ${p.name} deu ${n} ouro${n > 1 ? 's' : ''} para ${t.name}.`); this.bump(); return { ok: true };
+        case 'prove': {
+          const i = +m.idx, r = p.cards[i]; if (!r) return this.err('Carta inválida.');
+          this.say(`✅ ${p.name} mostrou ${ROLES[r].icone} ${this.rn(r)} e trocou por outra do baralho.`);
+          this.announce(`✅ ${p.name} provou: ${ROLES[r].icone} ${this.rn(r)}!`);
+          p.cards.splice(i, 1); this.deck.push(r); shuffle(this.deck, this.rnd); p.cards.push(this.deck.pop());
+          this.bump(); return { ok: true };
+        }
+        case 'lose': {
+          const i = +m.idx, r = p.cards[i]; if (!r) return this.err('Carta inválida.');
+          p.cards.splice(i, 1); p.lost.push(r);
+          if (p.mustLose > 0) p.mustLose--;
+          if (!p.cards.length) { p.mustLose = 0; p.mex = null; }
+          this.say(`💀 ${p.name} perdeu ${ROLES[r].icone} ${this.rn(r)}.${p.cards.length ? '' : ' Está fora!'}`);
+          this.announce(`💀 ${p.name} perdeu ${ROLES[r].icone} ${this.rn(r)}`);
+          this.bump();
+          if (!this.checkWin() && this.current() === p && !this.alive(p)) this.nextTurn();
+          return { ok: true };
+        }
+        case 'exchange': {
+          if (!p.mex) return this.err('Nada para trocar.');
+          const keep = Array.from(new Set(m.keep || [])).filter(i => i >= 0 && i < p.mex.length);
+          if (keep.length !== p.mexKeep) return this.err(`Escolha ${p.mexKeep}.`);
+          p.mex.forEach((r, i) => { if (!keep.includes(i)) this.deck.push(r); });
+          p.cards = keep.map(i => p.mex[i]); p.mex = null; shuffle(this.deck, this.rnd);
+          this.bump(); return { ok: true };
+        }
+      }
+      return this.err('?');
+    }
+
     // ---------- o que cada jogador enxerga ----------
     view(id) {
       const me = this.get(id);
       const v = {
-        seq: this.seq, phase: this.phase, round: this.round,
+        seq: this.seq, phase: this.phase, round: this.round, mode: this.mode, ann: this.ann.slice(-8),
         players: this.players.map((p, i) => ({
           id: p.id, name: p.name, gold: p.gold, hidden: p.cards.length, lost: p.lost.slice(),
-          jailed: p.jailed, cured: p.cured, connected: p.connected, turn: this.phase !== 'lobby' && i === this.turn,
+          jailed: p.jailed, cured: p.cured, connected: p.connected, mustLose: p.mustLose || 0, turn: this.phase !== 'lobby' && i === this.turn,
         })),
-        me: me ? { id, cards: me.cards.slice() } : null,
+        me: me ? { id, cards: me.cards.slice(), mex: me.mex ? me.mex.slice() : null } : null,
         log: this.log.slice(-40),
         priv: (this.priv[id] || []).slice(-10),
         deadline: this.deadline, winner: this.winner || null,
         deck: this.deck ? this.deck.length : 0,
       };
       if (this.pending) v.pending = Object.assign({}, this.pending);
-      if (this.ask) v.ask = { kind: this.ask.kind, claimer: this.ask.claimer, role: this.ask.role, roles: this.ask.roles, who: this.ask.who, passed: this.ask.passed };
+      if (this.ask) v.ask = { kind: this.ask.kind, claimer: this.ask.claimer, role: this.ask.role, roles: this.ask.roles, who: this.ask.who, passed: this.ask.passed, n: this.ask.n };
       if (this.loser) v.loser = { id: this.loser.id };
       if (this.exchange) v.exchange = this.exchange.id === id ? { options: this.exchange.options.slice(), keep: this.exchange.keep, mine: true } : { id: this.exchange.id };
       return v;
@@ -419,6 +502,7 @@
 
     handle(id, msg) {
       switch (msg.t) {
+        case 'm': return this.mesa(id, msg);
         case 'act': return this.act(id, msg.action, msg.target);
         case 'respond': return this.respond(id, msg.kind, msg.role);
         case 'lose': return this.chooseLose(id, msg.idx);

@@ -12,6 +12,7 @@
   if (qs.get('local')) token = 't' + Math.random().toString(36).slice(2, 10); // testes: cada aba é um jogador
 
   const S = { code: null, isHost: false, G: null, host: null, client: null, view: null, offset: 0, hostId: null, lastSeq: -1, connOk: false };
+  let mloseSnooze = null, lastAnnK = 0, peekT = null;
   let sheetKind = null, sheetKey = null, lastPrivK = 0, lastRoundSeen = -1, wasMyTurn = false, lastAskKey = null, pendingTarget = null;
 
   // ---------- som e vibração ----------
@@ -57,6 +58,13 @@
     }).join('');
     return `<div class="rules"><h2>📜 Como jogar</h2>
     <p>Você é um nobre tramando pelo trono. Cada jogador recebe <b>2 cartas escondidas</b> (suas vidas) e <b>2 ouros</b>. Perdeu as duas cartas, está fora. <b>O último com cartas vence.</b></p>
+    <h3>🗣️ Modo Mesa (presencial)</h3>
+    <p>Todo mundo sentado junto. O celular é só a sua mão de cartas e a sua bolsa de ouro: o resto é conversa, cara de pau e grito de "Duvido!".</p>
+    <ul><li>Na sua vez, <b>fale</b> a ação em voz alta ("Comércio!", "Furto no Zé!").</li>
+    <li>Quem desconfiar grita <b>"Duvido!"</b>. O alvo pode dizer <b>"Bloqueio com a Guarda!"</b>, e o bloqueio também pode ser duvidado.</li>
+    <li>Se a ação passou, toque nela no app: ele aplica o efeito e passa a vez. Se foi bloqueada, toque em <b>⏭️ Passar a vez</b> (e pague o custo em 🪙 Ouro, se tinha).</li>
+    <li>Duvidaram de você? Toque em <b>❗ Duvidaram de mim</b>: se tem a carta, ela aparece no celular de todos; se blefou, você perde uma carta.</li>
+    <li>Suas cartas ficam escondidas: toque nelas para espiar por 5 segundos.</li></ul>
     <h3>Na sua vez, faça UMA ação</h3>
     <div class="rtab">
       <div class="rrow"><div class="ic">⚒️</div><div><b>Trabalhar</b>: +1 ouro. Ninguém pode duvidar nem bloquear.</div></div>
@@ -156,7 +164,9 @@
       S.lastSeq = -1; broadcast();
       return;
     }
-    if (msg.t === 'ping') return reply({ t: 'pong' });
+    const pl = G.get(pid);
+    if (pl && !pl.connected) G.setConnected(pid, true); // qualquer mensagem prova que a pessoa está online
+    if (msg.t === 'ping') { reply({ t: 'pong' }); broadcast(); return; }
     const r = G.handle(pid, msg);
     if (r && !r.ok) reply({ t: 'err', erro: r.erro });
     broadcast();
@@ -167,6 +177,7 @@
     if (msg.t === 'start' || msg.t === 'again') {
       if (msg.t === 'again') { G.players = G.players.filter(p => p.connected); G.phase = 'lobby'; }
       const r = G.start(); if (!r.ok) toast(r.erro);
+    } else if (msg.t === 'mode') { G.setMode(msg.mode);
     } else if (msg.t === 'kick') {
       if (G.phase === 'lobby' && msg.id !== token) { G.players = G.players.filter(p => p.id !== msg.id); S.host.drop(msg.id); G.bump(); }
     } else {
@@ -230,12 +241,19 @@
       ${p.id === v.host ? '<span class="tag host">anfitrião</span>' : ''}${!p.connected ? '<span class="tag">saiu</span>' : ''}
       ${S.isHost && p.id !== token ? `<button class="iconbtn b-ghost" data-kick="${esc(p.id)}">✕</button>` : ''}</div>`).join('');
     $('#plist').querySelectorAll('[data-kick]').forEach(b => b.onclick = () => send({ t: 'kick', id: b.dataset.kick }));
+    $('#modeMesa').classList.toggle('b-blue', v.mode === 'mesa'); $('#modeDig').classList.toggle('b-blue', v.mode === 'digital');
+    $('#modeMesa').disabled = $('#modeDig').disabled = !S.isHost;
+    $('#modeTxt').innerHTML = v.mode === 'mesa'
+      ? '🗣️ <b>Mesa:</b> vocês jogam juntos, falando as ações e gritando "Duvido!" ao vivo. O celular guarda suas cartas escondidas e o ouro de todo mundo.'
+      : '📱 <b>Digital:</b> tudo pelo app, com botões de Duvidar e Bloquear e tempo para responder. Bom para jogar à distância.';
     const bs = $('#btnStart');
     if (S.isHost) {
       bs.style.display = ''; bs.disabled = n < 2;
       $('#lobbyMsg').textContent = n < 2 ? 'Chame pelo menos mais 1 amigo com o código acima.' : `${n} jogadores prontos. Quando todos entrarem, comece!`;
     } else { bs.style.display = 'none'; $('#lobbyMsg').textContent = 'Esperando o anfitrião começar a partida…'; }
   }
+  $('#modeMesa').onclick = () => send({ t: 'mode', mode: 'mesa' });
+  $('#modeDig').onclick = () => send({ t: 'mode', mode: 'digital' });
   $('#btnStart').onclick = () => { beep(520, .1); send({ t: 'start' }); };
 
   function inviteUrl() { return location.origin + location.pathname + '?sala=' + S.code; }
@@ -260,7 +278,8 @@
     $('#gCode').textContent = S.code;
     $('#gDeck').textContent = `🂠 ${v.deck}`;
     const meP = v.players.find(p => p.id === token);
-    const myTurn = v.phase === 'action' && meP && meP.turn;
+    const mesa = v.mode === 'mesa';
+    const myTurn = (v.phase === 'action' || v.phase === 'mesa') && meP && meP.turn && meP.hidden > 0;
 
     // adversários (na ordem da mesa, começando depois de mim)
     const idx = v.players.findIndex(p => p.id === token);
@@ -277,7 +296,10 @@
     if (meP) {
       $('#myName').innerHTML = `${esc(meP.name)} <span class="dim small">(você)</span>${meP.jailed ? ' <span class="badge">⛓️ preso</span>' : ''}`;
       $('#myGold').textContent = `🪙 ${meP.gold} ouro${meP.gold === 1 ? '' : 's'}`;
-      $('#myCards').innerHTML = v.me.cards.map(r => roleCard(r)).join('') + meP.lost.map(r => roleCard(r, 'dead')).join('') || '<div class="dim">Sem cartas</div>';
+      const hide = mesa && !peekT;
+      $('#myCards').innerHTML = (hide ? v.me.cards.map(() => '<div class="rc back"><div class="ic">👁️</div><div class="rn">Toque para ver</div></div>').join('') : v.me.cards.map(r => roleCard(r)).join(''))
+        + meP.lost.map(r => roleCard(r, 'dead')).join('') || '<div class="dim">Sem cartas</div>';
+      $('#mesaTools').style.display = mesa && meP.hidden > 0 && v.phase !== 'over' ? '' : 'none';
       $('#meBox').classList.toggle('turn', !!myTurn);
     }
 
@@ -285,6 +307,7 @@
     let st = '';
     const cur = v.players.find(p => p.turn);
     switch (v.phase) {
+      case 'mesa': st = myTurn ? '⚔️ <b>Sua vez!</b> Diga sua ação em voz alta. Se ninguém duvidar nem bloquear, toque nela abaixo.' : `🗣️ Vez de <b>${esc(cur.name)}</b>. Escute a ação e, se desconfiar, grite <b>"Duvido!"</b>`; break;
       case 'action': st = myTurn ? '⚔️ <b>Sua vez!</b> Escolha uma ação abaixo.' : `Vez de <b>${esc(cur.name)}</b>…`; break;
       case 'challengeAction': st = `${describePending(v)}.<br><span class="dim">Alguém duvida?</span>`; break;
       case 'block': st = `${describePending(v)}.<br><span class="dim">${you(v, v.ask.who[0], true)} ${v.ask.who[0] === token ? 'pode' : 'pode'} bloquear…</span>`; break;
@@ -300,12 +323,16 @@
     // ações
     $('#actionsW').style.display = myTurn ? '' : 'none';
     if (myTurn) renderActions(v, meP);
+    $('#actHint').innerHTML = mesa ? 'Toque na ação <b>depois</b> que a mesa aceitar (ninguém duvidou nem bloqueou). O app aplica o efeito e passa a vez.' : 'Sua vez! Escolha uma ação (✓ = você tem a carta; o resto é blefe 😏)';
+    $('#btnPass').style.display = myTurn && mesa ? '' : 'none';
     if (myTurn && !wasMyTurn) alertMe();
     wasMyTurn = !!myTurn;
 
     // mensagens privadas
     if (v.round !== lastRoundSeen) { lastRoundSeen = v.round; lastPrivK = 0; }
     v.priv.forEach(m => { if (m.k > lastPrivK) { lastPrivK = m.k; toast(esc(m.t), 6000); } });
+    if (!S.annInit) { S.annInit = true; lastAnnK = v.ann.length ? v.ann[v.ann.length - 1].k : 0; }
+    v.ann.forEach(m => { if (m.k > lastAnnK) { lastAnnK = m.k; toast('<b style="font-size:1.15rem">' + esc(m.t) + '</b>', 5000); beep(440, .15); } });
 
     renderSheets(v, meP);
     tickTimer();
@@ -319,7 +346,7 @@
       const ic = A.role ? ROLES[A.role].icone : (a === 'rebeliao' ? '🔥' : '⚒️');
       let ok = meP.gold >= A.custo && (!must || a === 'rebeliao');
       if (a === 'cura' && (meP.cured || !meP.lost.length || meP.hidden >= 2)) ok = false;
-      const have = A.role && v.me.cards.includes(A.role);
+      const have = v.mode !== 'mesa' && A.role && v.me.cards.includes(A.role); // na mesa não mostra ✓ (vizinho pode ver)
       return `<button class="act ${have ? 'have' : ''} ${A.role ? '' : 'free'}" data-a="${a}" ${ok ? '' : 'disabled'}>
         <span class="ai">${ic}</span>${A.nome}<span class="ac">${A.custo ? 'custa ' + A.custo : (A.role ? ROLES[A.role].nome : 'sem carta')}</span></button>`;
     }).join('');
@@ -339,6 +366,7 @@
   function confirmAction(a, target) {
     const A = ACTIONS[a];
     const bluff = A.role && !S.view.me.cards.includes(A.role);
+    if (S.view.mode === 'mesa') { send({ t: 'm', op: 'action', action: a, target }); return; }
     if (!bluff) { send({ t: 'act', action: a, target }); return; }
     // blefe: pede confirmação rápida
     openSheet('user-confirm', `<h2>😏 Blefar?</h2><p style="text-align:center">Você não tem ${ROLES[A.role].icone} <b>${ROLES[A.role].nome}</b>. Se alguém duvidar, você perde uma carta.</p>
@@ -350,11 +378,14 @@
   function renderSheets(v, meP) {
     let kind = null, key = null;
     const a = v.ask;
-    if (a && a.who.includes(token) && !a.passed.includes(token)) { kind = 'auto-ask'; key = [v.phase, a.claimer, a.role, v.pending && v.pending.action, v.pending && v.pending.actor, v.log.length].join('|'); }
+    if (a && a.who.includes(token) && !a.passed.includes(token)) { kind = 'auto-ask'; key = 'ask|' + v.phase + '|' + a.n; }
     else if (v.phase === 'lose' && v.loser.id === token) { kind = 'auto-lose'; key = 'lose|' + v.log.length + '|' + v.me.cards.join(); }
     else if (v.phase === 'exchange' && v.exchange.mine) { kind = 'auto-ex'; key = 'ex|' + v.exchange.options.join(); }
+    else if (v.mode === 'mesa' && v.me && v.me.mex) { kind = 'auto-mex'; key = 'mex|' + v.me.mex.join(); }
+    else if (v.mode === 'mesa' && meP && meP.mustLose > 0 && v.me.cards.length) { kind = 'auto-mlose'; key = 'mlose|' + meP.mustLose + '|' + v.me.cards.join() + '|' + meP.lost.length; }
     else if (v.phase === 'over') { kind = 'auto-over'; key = 'over|' + v.round + '|' + v.winner + '|' + v.players.map(p => p.connected).join(); }
 
+    if (kind === 'auto-mlose' && mloseSnooze === key) kind = null;
     if (!kind) { closeAuto(); lastAskKey = null; return; }
     if (sheetKind === kind && sheetKey === key) return;
 
@@ -378,6 +409,8 @@
       $('#sheet').querySelectorAll('[data-r]').forEach(b => b.onclick = () => {
         $('#sheet').querySelectorAll('button').forEach(x => x.disabled = true);
         send({ t: 'respond', kind: b.dataset.r, role: b.dataset.role });
+        const k = sheetKey;
+        setTimeout(() => { if (sheetKey === k) { $('#sheet').querySelectorAll('button').forEach(x => x.disabled = false); toast('Sinal fraco… toque de novo.'); } }, 5000);
         if (b.dataset.r === 'challenge') beep(220, .25, 'sawtooth');
       });
     } else if (kind === 'auto-lose') {
@@ -397,6 +430,26 @@
         $('#exOk').disabled = sel.size !== ex.keep;
       });
       $('#exOk').onclick = () => { send({ t: 'exchange', keep: [...sel] }); closeSheet(); };
+    } else if (kind === 'auto-mlose') {
+      buzz(200);
+      openSheet(kind, `<h2>💀 Você perde uma carta</h2><p class="dim" style="text-align:center">${esc(v.log.slice().reverse().find(l => l.includes(meP.name) && /perde uma carta/.test(l)) || '')}</p>
+        <p class="dim" style="text-align:center">Se você bloqueou, ou provou que tinha a carta, avise a mesa e quem errou corrige. Toque na carta que vai entregar:</p>
+        <div class="mycards">${v.me.cards.map((r, i) => roleCard(r, 'pick', `data-i="${i}"`)).join('')}</div>
+        <div class="btns"><button class="b-ghost" id="mlLater">Ainda não (estamos discutindo)</button></div>`, key);
+      $('#sheet').querySelectorAll('[data-i]').forEach(b => b.onclick = () => { send({ t: 'm', op: 'lose', idx: +b.dataset.i }); closeSheet(); });
+      $('#mlLater').onclick = () => { sheetKind = 'user-later'; closeSheet(); mloseSnooze = key; };
+    } else if (kind === 'auto-mex') {
+      const opts = v.me.mex, keepN = opts.length - 2, sel = new Set();
+      openSheet(kind, `<h2>🃏 Truque do Bobo</h2><p class="dim" style="text-align:center">Fique com ${keepN} carta${keepN > 1 ? 's' : ''}. As outras voltam para o baralho.</p>
+        <div class="mycards" style="flex-wrap:wrap">${opts.map((r, i) => `<div style="flex:1 1 45%;display:flex">${roleCard(r, 'pick', `data-i="${i}"`)}</div>`).join('')}</div>
+        <div class="btns"><button class="b-blue" id="exOk" disabled>Confirmar</button></div>`, key);
+      $('#sheet').querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+        const i = +b.dataset.i;
+        if (sel.has(i)) sel.delete(i); else if (sel.size < keepN) sel.add(i);
+        $('#sheet').querySelectorAll('[data-i]').forEach(x => x.classList.toggle('sel', sel.has(+x.dataset.i)));
+        $('#exOk').disabled = sel.size !== keepN;
+      });
+      $('#exOk').onclick = () => { send({ t: 'm', op: 'exchange', keep: [...sel] }); closeSheet(); };
     } else if (kind === 'auto-over') {
       const win = v.winner === token;
       if (win) { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, .25), i * 140)); }
@@ -417,6 +470,48 @@
     $('#quitG').onclick = e => { if (armed) return leave(); armed = true; e.target.textContent = 'Toque de novo para sair'; e.target.classList.add('b-red'); };
   }
   $('#btnLog').onclick = openLog;
+
+  // ---------- ferramentas do modo Mesa ----------
+  $('#myCards').addEventListener('click', () => {
+    if (!S.view || S.view.mode !== 'mesa') return;
+    if (peekT) { clearTimeout(peekT); peekT = null; } else peekT = setTimeout(() => { peekT = null; S.view && renderGame(S.view); }, 5000);
+    renderGame(S.view);
+  });
+  $('#btnPass').onclick = () => send({ t: 'm', op: 'pass' });
+  function pickCardSheet(title, hint, op, after) {
+    const v = S.view;
+    openSheet('user-pick', `<h2>${title}</h2><p class="dim" style="text-align:center">${hint}</p>
+      <div class="mycards">${v.me.cards.map((r, i) => roleCard(r, 'pick', `data-i="${i}"`)).join('')}</div>
+      <div class="btns"><button class="b-ghost" data-close>Cancelar</button></div>`);
+    $('#sheet').querySelectorAll('[data-i]').forEach(b => b.onclick = () => { send({ t: 'm', op, idx: +b.dataset.i }); closeSheet(); after && setTimeout(after, 300); });
+  }
+  $('#toolChal').onclick = () => {
+    openSheet('user-chal', `<h2>❗ Duvidaram de você</h2>
+      <div class="btns">
+        <button class="b-blue" id="chHave">✅ Eu TENHO a carta: mostrar para todos</button>
+        <div class="dim small" style="text-align:center">A carta aparece no celular de todos e é trocada por outra do baralho. Quem duvidou perde uma carta.</div>
+        <button class="b-red" id="chBluff">😬 Eu blefei: perder uma carta</button>
+        <div class="dim small" style="text-align:center">Sua ação (ou bloqueio) não acontece.</div>
+        <button class="b-ghost" data-close>Cancelar</button></div>`);
+    $('#chHave').onclick = () => pickCardSheet('Qual carta você vai mostrar?', 'Ela volta pro baralho e você recebe outra.', 'prove', () => toast('Agora quem duvidou toca em 💀 Perder carta.', 5000));
+    $('#chBluff').onclick = () => pickCardSheet('💀 Qual carta você perde?', 'Ela fica virada para cima, fora do jogo.', 'lose');
+  };
+  $('#toolLose').onclick = () => pickCardSheet('💀 Perder carta', 'Use quando perder uma dúvida, levar Veneno ou Rebelião.', 'lose');
+  $('#toolGold').onclick = () => {
+    const v = S.view, meP = v.players.find(p => p.id === token);
+    const others = v.players.filter(p => p.id !== token && p.hidden > 0);
+    openSheet('user-gold', `<h2>🪙 Ouro <span class="gold">(${meP.gold})</span></h2>
+      <div class="dim small">Pagar ao banco (ex.: bloquearam sua Prisão ou Veneno, mas o custo fica pago)</div>
+      <div class="row" style="flex-wrap:wrap;margin:.4rem 0 .8rem">${[1, 2, 3, 5, 7].map(n => `<button class="b-ghost" data-pay="${n}" ${meP.gold < n ? 'disabled' : ''}>−${n}</button>`).join('')}</div>
+      <div class="dim small">Pegar do banco (só para corrigir algum engano)</div>
+      <div class="row" style="flex-wrap:wrap;margin:.4rem 0 .8rem">${[1, 2, 3].map(n => `<button class="b-ghost" data-gain="${n}">+${n}</button>`).join('')}</div>
+      <div class="dim small">Dar ouro para alguém</div>
+      <div class="col" style="margin-top:.4rem">${others.map(p => `<div class="row"><span class="grow">${esc(p.name)}</span>${[1, 2].map(n => `<button class="b-ghost" data-give="${esc(p.id)}" data-n="${n}" ${meP.gold < n ? 'disabled' : ''}>+${n}</button>`).join('')}</div>`).join('')}</div>
+      <div class="btns"><button class="b-blue" data-close>Fechar</button></div>`);
+    $('#sheet').querySelectorAll('[data-pay]').forEach(b => b.onclick = () => { send({ t: 'm', op: 'pay', n: +b.dataset.pay }); closeSheet(); });
+    $('#sheet').querySelectorAll('[data-gain]').forEach(b => b.onclick = () => { send({ t: 'm', op: 'gain', n: +b.dataset.gain }); closeSheet(); });
+    $('#sheet').querySelectorAll('[data-give]').forEach(b => b.onclick = () => { send({ t: 'm', op: 'give', target: b.dataset.give, n: +b.dataset.n }); closeSheet(); });
+  };
 
   // barra de tempo
   function tickTimer() {
