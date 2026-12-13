@@ -38,8 +38,9 @@
   function openSheet(kind, html, key) {
     sheetKind = kind; sheetKey = key || null;
     // nas janelas da partida, sempre tem um atalho para as regras
-    if (kind.startsWith('auto') || kind === 'user-target' || kind === 'user-confirm') html = '<div style="text-align:right;margin:-.3rem 0 -.6rem"><button class="iconbtn b-ghost" data-rules>❓ Como jogar</button></div>' + html;
-    $('#sheet').innerHTML = html; $('#sheetBg').classList.add('on');
+    const timed = kind === 'auto-ask' || kind === 'auto-lose' || kind === 'auto-ex';
+    if (kind.startsWith('auto') || kind === 'user-target' || kind === 'user-confirm') html = `<div class="row" style="margin:-.3rem 0 ${timed ? '.2rem' : '-.6rem'}">${timed ? CLOCK + '<span class="clockLbl2 grow"></span>' : '<span class="grow"></span>'}<button class="iconbtn b-ghost" data-rules>❓ Como jogar</button></div>` + html;
+    $('#sheet').innerHTML = html; $('#sheetBg').classList.add('on'); tickTimer();
   }
   function closeSheet() { sheetKind = null; sheetKey = null; $('#sheetBg').classList.remove('on'); $('#sheet').innerHTML = ''; }
   $('#sheetBg').addEventListener('click', e => { if (e.target.id === 'sheetBg' && sheetKind && sheetKind.startsWith('user')) closeSheet(); });
@@ -435,7 +436,7 @@
         h = `<h2>Você é o alvo!</h2><p style="text-align:center">${describePending(v)}.</p>`;
         btns = a.roles.map(r => `<button class="b-blue" data-r="block" data-role="${r}">✋ Bloquear como ${ROLES[r].icone} ${ROLES[r].nome}${v.mode === 'mesa' ? '' : (v.me.cards.includes(r) ? ' ✓' : ' (blefe)')}</button>`).join('');
       }
-      openSheet(kind, `${h}<div class="timer"><i class="sheetTimer"></i></div><div class="btns">${btns}<button class="b-ghost" data-r="pass">👍 Deixar passar</button></div>
+      openSheet(kind, `${h}<div class="btns">${btns}<button class="b-ghost" data-r="pass">👍 Deixar passar</button></div>
         ${v.mode === 'mesa' ? '' : `<div class="mycards" style="margin-top:.8rem">${v.me.cards.map(r => roleCard(r)).join('')}</div>`}`, key);
       $('#sheet').querySelectorAll('[data-r]').forEach(b => b.onclick = () => {
         $('#sheet').querySelectorAll('button').forEach(x => x.disabled = true);
@@ -550,16 +551,38 @@
   };
 
   // barra de tempo
+  // relógio: anel que esvazia, fica vermelho e pulsa no fim; ∞ quando não tem limite
+  const CLOCK = '<div class="clock"><svg viewBox="0 0 56 56"><circle class="cbg" cx="28" cy="28" r="24"/><circle class="cfg" cx="28" cy="28" r="24"/></svg><b class="cnum"></b></div>';
+  const CIRC = 2 * Math.PI * 24;
+  const PH_LBL = { action: 'para escolher a ação', challengeAction: 'para duvidar', challengeBlock: 'para duvidar do bloqueio', block: 'para bloquear', lose: 'para escolher a carta', exchange: 'para o Truque' };
+  let lastTickSec = null;
   function tickTimer() {
     const v = S.view; if (!v) return;
-    const w = $('#timerW');
-    if (!v.deadline || v.phase === 'over') { w.style.display = 'none'; document.querySelectorAll('.sheetTimer').forEach(e => e.parentNode.style.display = 'none'); return; }
+    const row = $('#clockRow');
+    const timed = v.phase in PH_LBL;
+    if (!timed) { row.style.display = 'none'; return; }
+    row.style.display = '';
     const c = v.cfg || Intriga.DEFAULT_CFG;
-    const total = 1000 * ({ lose: c.perder, exchange: c.troca, block: c.bloqueio, action: c.acao }[v.phase] || c.duvida || 30);
-    const left = Math.max(0, v.deadline - (Date.now() + S.offset));
-    const pct = Math.min(100, left / total * 100) + '%';
-    w.style.display = ''; $('#timerBar').style.width = pct;
-    document.querySelectorAll('.sheetTimer').forEach(e => { e.parentNode.style.display = ''; e.style.width = pct; });
+    const totalS = { lose: c.perder, exchange: c.troca, block: c.bloqueio, action: c.acao }[v.phase] ?? c.duvida;
+    let txt, frac, urgent = false, inf = !v.deadline;
+    if (inf) { txt = '∞'; frac = 1; }
+    else {
+      const left = Math.max(0, v.deadline - (Date.now() + S.offset));
+      const sec = Math.ceil(left / 1000);
+      frac = totalS ? Math.min(1, left / (totalS * 1000)) : 0;
+      txt = sec >= 60 ? Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') : String(sec);
+      urgent = sec <= 5 || frac < .25;
+      // tique-taque nos últimos 5 s para quem precisa responder
+      const needMe = (v.ask && v.ask.who.includes(token) && !v.ask.passed.includes(token)) || (v.phase === 'lose' && v.loser && v.loser.id === token) || (v.phase === 'exchange' && v.exchange && v.exchange.mine) || (v.phase === 'action' && v.players.some(p => p.turn && p.id === token));
+      if (needMe && sec <= 5 && sec > 0 && sec !== lastTickSec) { lastTickSec = sec; beep(sec <= 2 ? 990 : 760, .06, 'square'); }
+    }
+    $('#clockLbl').innerHTML = inf ? `<b>Sem limite</b> ${PH_LBL[v.phase]}` : `<b>Tempo</b> ${PH_LBL[v.phase]}`;
+    document.querySelectorAll('.clockLbl2').forEach(e => e.textContent = inf ? 'sem limite de tempo' : 'segundos ' + PH_LBL[v.phase]);
+    document.querySelectorAll('.clock').forEach(el => {
+      el.classList.toggle('urgent', urgent); el.classList.toggle('inf', inf);
+      el.querySelector('.cfg').style.strokeDashoffset = (CIRC * (1 - frac)).toFixed(1);
+      el.querySelector('.cnum').textContent = txt;
+    });
   }
   setInterval(tickTimer, 250);
 
