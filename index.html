@@ -61,6 +61,32 @@ h2{margin:.3rem 0 .6rem;font-size:1.3rem}
 #clockLbl{font-size:.8rem;color:var(--dim)}
 #clockLbl b{color:var(--txt)}
 .clockLbl2{font-size:.8rem;color:var(--dim);margin-left:.45rem}
+/* modo Chamada: vídeos no lugar dos perfis */
+#leftCol{display:contents}
+.vslot{display:none}
+.vtile{padding:0;overflow:hidden;display:flex;flex-direction:column}
+.vtile .vslot{display:block;position:relative;aspect-ratio:4/3;background:#0d0d18}
+.vtile .info{padding:.35rem .5rem .45rem}
+.vslot video{width:100%;height:100%;object-fit:cover;display:block;background:#000}
+.vslot video.self{transform:scaleX(-1)}
+.vslot .avatar{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:2rem;font-weight:700;color:#8fb3ff;background:radial-gradient(circle,#1f2a55,#0d0d18 70%)}
+.vslot.nocam .avatar{display:flex}
+.vslot.nocam video{opacity:0;position:absolute}
+.vslot:not(:has(video)) .avatar{display:flex}
+.vtile.turn .vslot{box-shadow:inset 0 0 0 3px var(--blue)}
+.vslot.mine{display:block;position:relative;width:72px;height:54px;border-radius:10px;overflow:hidden;flex:none;background:#0d0d18}
+.vslot.mine .avatar{font-size:1.2rem}
+.avbar button{font-size:.85rem;padding:.55rem .5rem}
+body.vmode .opps{grid-template-columns:repeat(2,1fr)}
+body.vmode .opps.many{grid-template-columns:repeat(3,1fr)}
+body.vmode .opps.many .info{padding:.25rem .35rem .3rem;font-size:.85rem}
+@media (min-width:860px){
+  body.vmode #game.scr.on{max-width:1280px;display:grid;grid-template-columns:1.35fr 1fr;grid-auto-rows:min-content;column-gap:1.1rem;align-items:start}
+  body.vmode #game > *{grid-column:2}
+  body.vmode #game > .top{grid-column:1/-1}
+  body.vmode #game > #leftCol{grid-column:1;grid-row:2/span 20;display:block}
+  body.vmode #lobby.scr.on{max-width:900px}
+}
 .tag{font-size:.7rem;padding:.15rem .5rem;border-radius:99px;background:var(--bg3);color:var(--dim)}
 .tag.host{background:#1f6bff33;color:#8fb3ff}
 /* game */
@@ -159,8 +185,10 @@ h2{margin:.3rem 0 .6rem;font-size:1.3rem}
     <button id="btnCopy" class="b-ghost">Copiar link</button>
   </div>
   <h2 style="margin-top:1.1rem">Modo de jogo</h2>
-  <div class="row"><button id="modeMesa" class="grow">🗣️ Mesa (juntos)</button><button id="modeDig" class="grow">📱 Online</button></div>
+  <div class="row"><button id="modeMesa" class="grow">🗣️ Mesa (juntos)</button><button id="modeDig" class="grow">📱 Online</button><button id="modeVid" class="grow">🎥 Chamada</button></div>
   <div id="modeTxt" class="dim small" style="margin-top:.5rem;line-height:1.35"></div>
+  <div id="lobbyVids" class="opps" style="display:none;margin-top:1rem"></div>
+  <div class="avbar row" style="display:none;margin-top:.6rem"></div>
   <div id="timesW" style="display:none">
     <h2 style="margin-top:1.1rem">⏱️ Tempos</h2>
     <div id="times" class="col" style="gap:.4rem"></div>
@@ -187,11 +215,14 @@ h2{margin:.3rem 0 .6rem;font-size:1.3rem}
     <button class="iconbtn" id="btnLog">🕑 Histórico</button>
     <button class="iconbtn" id="btnRules3">❓ Como jogar</button>
   </div>
-  <div class="opps" id="opps"></div>
+  <div id="leftCol">
+    <div class="opps" id="opps"></div>
+    <div class="avbar row" id="avGame" style="display:none;margin-top:.5rem"></div>
+  </div>
   <div class="status"><div id="clockRow" class="clockpill" style="display:none"><div class="clock"><svg viewBox="0 0 56 56"><circle class="cbg" cx="28" cy="28" r="24"/><circle class="cfg" cx="28" cy="28" r="24"/></svg><b class="cnum"></b></div><span id="clockLbl" class="small dim"></span></div><div id="statusTxt"></div></div>
   <div class="lastlog" id="lastLog"></div>
   <div class="me" id="meBox">
-    <div class="row"><b id="myName" class="grow"></b><span class="gold" id="myGold"></span></div>
+    <div class="row"><div id="meVid" class="vslot mine" style="display:none"></div><b id="myName" class="grow"></b><span class="gold" id="myGold"></span></div>
     <button id="btnEye" class="iconbtn b-ghost" style="width:100%;margin-top:.45rem"></button>
     <div class="mycards" id="myCards"></div>
   </div>
@@ -214,6 +245,7 @@ h2{margin:.3rem 0 .6rem;font-size:1.3rem}
 <script src="peerjs.min.js"></script>
 <script src="engine.js"></script>
 <script src="net.js"></script>
+<script src="media.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -11,7 +11,7 @@
   if (!token) { token = 't' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); LS.setItem('ir_token', token); }
   if (qs.get('local')) token = 't' + Math.random().toString(36).slice(2, 10); // testes: cada aba é um jogador
 
-  const S = { code: null, isHost: false, G: null, host: null, client: null, view: null, offset: 0, hostId: null, lastSeq: -1, connOk: false };
+  const S = { avState: {}, peers: {}, code: null, isHost: false, G: null, host: null, client: null, view: null, offset: 0, hostId: null, lastSeq: -1, connOk: false };
   let mloseSnooze = null, lastAnnK = 0, peekT = null;
   let sheetKind = null, sheetKey = null, lastPrivK = 0, lastRoundSeen = -1, wasMyTurn = false, lastAskKey = null, pendingTarget = null;
 
@@ -69,6 +69,8 @@
     <li>Aí aparece no celular de todo mundo a opção de <b>Duvidar</b>, e o alvo pode <b>Bloquear</b>. Pode falar e provocar à vontade, mas quem decide é o botão.</li>
     <li>O app resolve tudo: quem tinha a carta, quem perde carta, o ouro. O resultado aparece na tela de todos.</li>
     <li>Suas cartas começam viradas: use o botão 👁️ Mostrar/Esconder cartas. Elas ficam do jeito que você deixar.</li></ul>
+    <h3>🎥 Modo Chamada</h3>
+    <p>Igual ao Online, com voz e vídeo de todo mundo. Toque em <b>🎥 Entrar com câmera</b> ou <b>🎤 Só voz</b>; dá para ligar e desligar câmera e microfone a qualquer momento. Melhor com até 6 pessoas e boa internet.</p>
     <h3>Na sua vez, faça UMA ação</h3>
     <div class="rtab">
       <div class="rrow"><div class="ic">⚒️</div><div><b>Trabalhar</b>: +1 ouro. Ninguém pode duvidar nem bloquear.</div></div>
@@ -166,13 +168,15 @@
     if (!msg || !pid) return;
     const G = S.G;
     if (msg.t === 'join') {
+      if (msg.av) S.avState[pid] = msg.av;
       const r = G.addPlayer(pid, String(msg.name || 'Jogador').slice(0, 14));
       if (!r.ok) { reply({ t: 'err', erro: r.erro, fatal: true }); return; }
       S.lastSeq = -1; broadcast();
       return;
     }
     const pl = G.get(pid);
-    if (pl && !pl.connected) G.setConnected(pid, true); // qualquer mensagem prova que a pessoa está online
+    if (pl && !pl.connected) G.setConnected(pid, true);
+    if (msg.t === 'av') { S.avState[pid] = { cam: !!msg.cam, mic: !!msg.mic }; broadcast(true); return; } // qualquer mensagem prova que a pessoa está online
     if (msg.t === 'ping') { reply({ t: 'pong' }); broadcast(); return; }
     const r = G.handle(pid, msg);
     if (r && !r.ok) reply({ t: 'err', erro: r.erro });
@@ -201,7 +205,9 @@
     if (!force && G.seq === S.lastSeq) return;
     S.lastSeq = G.seq;
     const now = Date.now();
-    S.host && S.host.each((pid, send) => send({ t: 'state', v: Object.assign(G.view(pid), { host: token, code: S.code }), now }));
+    const peers = S.host ? S.host.peerMap(token) : {};
+    S.peers = peers;
+    S.host && S.host.each((pid, send) => send({ t: 'state', v: Object.assign(G.view(pid), { host: token, code: S.code }), now, peers, av: S.avState }));
     try { LS.setItem('ir_game', JSON.stringify({ code: S.code, g: G })); } catch (e) {}
     saveSession();
     gotView(Object.assign(G.view(token), { host: token, code: S.code }), now);
@@ -215,8 +221,8 @@
     $('#btnStart').style.display = 'none'; $('#lobbyMsg').textContent = '';
     setConn(false, 'conectando…');
     let gotFirst = false, nohostCount = 0;
-    S.client = new Net.Client(code, () => ({ t: 'join', name, token }), msg => {
-      if (msg.t === 'state') { gotFirst = true; S.offset = msg.now - Date.now(); gotView(msg.v, msg.now); }
+    S.client = new Net.Client(code, () => ({ t: 'join', name, token, av: AV.started ? { cam: AV.cam, mic: AV.mic } : undefined }), msg => {
+      if (msg.t === 'state') { gotFirst = true; S.offset = msg.now - Date.now(); S.peers = msg.peers || {}; S.avState = msg.av || {}; gotView(msg.v, msg.now); }
       else if (msg.t === 'err') {
         toast('⚠️ ' + esc(msg.erro));
         if (msg.fatal) { S.client.destroy(); LS.removeItem('ir_session'); setTimeout(() => location.href = location.pathname, 2500); }
@@ -238,6 +244,11 @@
   // ---------- RENDER ----------
   function gotView(v, hostNow) {
     S.view = v; S.offset = hostNow - Date.now();
+    const vm = v.mode === 'video';
+    document.body.classList.toggle('vmode', vm);
+    $('#game').classList.toggle('vlayout', vm);
+    if (!vm && AV.started) { AV.stop(); }
+    renderAV(v);
     if (v.phase === 'lobby') { show('lobby'); closeAuto(); renderLobby(v); }
     else { if (!$('#game').classList.contains('on')) show('game'); renderGame(v); }
   }
@@ -254,9 +265,13 @@
     $('#plist').querySelectorAll('[data-mv]').forEach(b => b.onclick = () => send({ t: 'move', id: b.dataset.mv, d: +b.dataset.d }));
     $('#orderTools').style.display = S.isHost && n > 1 ? '' : 'none';
     $('#plist').querySelectorAll('[data-kick]').forEach(b => b.onclick = () => send({ t: 'kick', id: b.dataset.kick }));
-    $('#modeMesa').classList.toggle('b-blue', v.mode === 'mesa'); $('#modeDig').classList.toggle('b-blue', v.mode === 'digital');
-    $('#modeMesa').disabled = $('#modeDig').disabled = !S.isHost;
-    $('#modeTxt').innerHTML = v.mode === 'mesa'
+    $('#modeMesa').classList.toggle('b-blue', v.mode === 'mesa'); $('#modeDig').classList.toggle('b-blue', v.mode === 'digital'); $('#modeVid').classList.toggle('b-blue', v.mode === 'video');
+    $('#modeMesa').disabled = $('#modeDig').disabled = $('#modeVid').disabled = !S.isHost;
+    $('#lobbyVids').style.display = v.mode === 'video' ? '' : 'none';
+    if (v.mode === 'video') { const me = v.players.find(p => p.id === token); renderTiles(v, (me ? [me] : []).concat(v.players.filter(p => p.id !== token)), $('#lobbyVids'), true, true); }
+    $('#modeTxt').innerHTML = v.mode === 'video'
+      ? '🎥 <b>Chamada (online com câmera):</b> igual ao Online, mas com voz e vídeo de todo mundo no lugar das fotos. Cada um escolhe se liga a câmera e o microfone. Funciona melhor com até 6 pessoas.'
+      : v.mode === 'mesa'
       ? '🗣️ <b>Mesa (juntos):</b> na sua vez, anuncie a ação em voz alta para a mesa e depois confirme no app. Aí aparece para todo mundo a opção de Duvidar ou Bloquear, e o app resolve o resto. Suas cartas começam viradas na tela: use o botão 👁️ para mostrar ou esconder.'
       : '📱 <b>Online (à distância):</b> tudo pelo app, com botões de Duvidar e Bloquear. Bom para jogar cada um na sua casa.';
     renderTimes(v);
@@ -278,6 +293,7 @@
   $('#btnShuffle').onclick = () => send({ t: 'shuffle' });
   $('#modeMesa').onclick = () => send({ t: 'mode', mode: 'mesa' });
   $('#modeDig').onclick = () => send({ t: 'mode', mode: 'digital' });
+  $('#modeVid').onclick = () => send({ t: 'mode', mode: 'video' });
   $('#btnStart').onclick = () => { beep(520, .1); send({ t: 'start' }); };
 
   function inviteUrl() { return location.origin + location.pathname + '?sala=' + S.code; }
@@ -287,6 +303,75 @@
     else window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
   };
   $('#btnCopy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(inviteUrl()).then(() => toast('Link copiado!')).catch(() => toast(inviteUrl())); };
+
+  // ---------- quadros dos jogadores (com vídeo no modo Chamada) ----------
+  const camOn = tok => tok === token ? AV.cam : !!(S.avState[tok] && S.avState[tok].cam && AV.hasStream(tok));
+  const micOn = tok => tok === token ? (AV.started && AV.mic) : !!(S.avState[tok] && S.avState[tok].mic);
+  function placeVideo(slot, tok, v) {
+    const p = v.players.find(x => x.id === tok);
+    let av = slot.querySelector('.avatar');
+    if (!av) { av = document.createElement('div'); av.className = 'avatar'; slot.appendChild(av); }
+    av.textContent = p ? (p.name.trim()[0] || '?').toUpperCase() : '?';
+    if (AV.started && (tok === token || AV.hasStream(tok))) {
+      const vid = AV.videoFor(tok);
+      if (vid.parentNode !== slot) { slot.insertBefore(vid, av); AV.play(vid); }
+    } else { const old = slot.querySelector('video'); if (old) old.remove(); }
+    slot.classList.toggle('nocam', !camOn(tok));
+    slot.classList.toggle('muted', AV.started ? !micOn(tok) : false);
+  }
+  function renderTiles(v, list, box, video, lobby) {
+    const want = list.map(p => p.id);
+    box.classList.toggle('many', list.length > 4);
+    [...box.children].forEach(el => { if (!want.includes(el.dataset.tok)) el.remove(); });
+    list.forEach((p, i) => {
+      let el = [...box.children].find(x => x.dataset.tok === p.id);
+      if (!el) { el = document.createElement('div'); el.dataset.tok = p.id; el.innerHTML = '<div class="vslot"></div><div class="info"></div>'; }
+      if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+      const dead = !lobby && p.hidden === 0;
+      el.className = `opp ${video ? 'vtile' : ''} ${!lobby && p.turn && v.phase !== 'over' ? 'turn' : ''} ${dead ? 'dead' : ''}`;
+      const cards = lobby ? '' : '<span class="mini"></span>'.repeat(p.hidden) + p.lost.map(r => `<span class="mini lost">${ROLES[r].icone}</span>`).join('');
+      const mic = video && AV.started && !micOn(p.id) ? '<span class="badge">🔇</span>' : '';
+      el.querySelector('.info').innerHTML = `<div class="nm">${p.id === v.host ? '👑 ' : ''}${esc(p.name)}${p.id === token ? ' <span class="dim small">(você)</span>' : ''}</div>
+        ${lobby ? `<div class="st">${mic}</div>` : `<div class="st"><span class="gold">🪙${p.gold}</span>${cards}${mic}${p.jailed ? '<span class="badge">⛓️ preso</span>' : ''}${!p.connected ? '<span class="badge">📴</span>' : ''}${dead ? '<span class="badge">☠️ fora</span>' : ''}</div>`}`;
+      const slot = el.querySelector('.vslot');
+      if (video) placeVideo(slot, p.id, v); else if (slot.firstChild) slot.innerHTML = '';
+    });
+  }
+  function renderAV(v) {
+    const on = v.mode === 'video';
+    document.querySelectorAll('.avbar').forEach(bar => {
+      bar.style.display = on ? '' : 'none';
+      if (!on) return;
+      if (!AV.started) {
+        bar.innerHTML = `<button class="b-blue grow" data-av="joincam">🎥 Entrar com câmera</button><button class="b-ghost grow" data-av="joinvoice">🎤 Só voz</button>`;
+      } else {
+        bar.innerHTML = `<button class="grow ${AV.mic ? '' : 'b-red'}" data-av="mic" ${AV.noMic ? 'disabled' : ''}>${AV.mic ? '🎤 Mic ligado' : '🔇 Mic desligado'}</button>
+          <button class="grow ${AV.cam ? '' : 'b-red'}" data-av="cam">${AV.cam ? '📷 Câmera ligada' : '🚫 Câmera desligada'}</button>
+          ${AV.needTap ? '<button class="b-blue grow" data-av="tap">🔊 Ativar som</button>' : ''}`;
+      }
+      bar.querySelectorAll('[data-av]').forEach(b => b.onclick = () => avAction(b.dataset.av));
+    });
+  }
+  function curPeer() { return S.isHost ? (S.host && S.host.peer) : (S.client && S.client.peer); }
+  async function avAction(a) {
+    if (a === 'joincam' || a === 'joinvoice') {
+      if (!curPeer()) return toast('A chamada não funciona no modo de teste.');
+      if (!navigator.mediaDevices) return toast('Este navegador não libera câmera/microfone. Abra o link no Chrome ou Safari (precisa ser https).', 6000);
+      await AV.start(curPeer(), token, a === 'joincam');
+      if (a === 'joincam' && !AV.cam) toast('Não consegui ligar a câmera. Confira a permissão no navegador.', 5000);
+      if (AV.noMic) toast('Sem permissão de microfone: você ouve e vê os outros, mas não fala.', 6000);
+      AV.sync(S.peers, curPeer());
+    } else if (a === 'mic') AV.setMic(!AV.mic);
+    else if (a === 'cam') { try { await AV.setCam(!AV.cam); } catch (e) { toast('Não consegui ligar a câmera. Confira a permissão no navegador.', 5000); } }
+    else if (a === 'tap') AV.unlock();
+    sendAV();
+  }
+  function sendAV() {
+    const st = { cam: AV.cam, mic: AV.started && AV.mic };
+    if (S.isHost) { S.avState[token] = st; broadcast(true); } else send({ t: 'av', ...st });
+  }
+  AV.onChange = () => { if (!S.view) return; renderAV(S.view); if (S.view.phase === 'lobby') renderLobby(S.view); else renderGame(S.view); };
+  setInterval(() => { if (AV.started && S.view && S.view.mode === 'video') AV.sync(S.peers || {}, curPeer()); }, 2500);
 
   const pn = (v, id) => { const p = v.players.find(x => x.id === id); return p ? esc(p.name) : '?'; };
   const you = (v, id, cap) => id === token ? (cap ? 'Você' : 'você') : `<b>${pn(v, id)}</b>`;
@@ -308,13 +393,8 @@
     // adversários (na ordem da mesa, começando depois de mim)
     const idx = v.players.findIndex(p => p.id === token);
     const ord = v.players.slice(idx + 1).concat(v.players.slice(0, Math.max(idx, 0)));
-    $('#opps').innerHTML = ord.map(p => {
-      const dead = p.hidden === 0;
-      const cards = '<span class="mini"></span>'.repeat(p.hidden) + p.lost.map(r => `<span class="mini lost">${ROLES[r].icone}</span>`).join('');
-      return `<div class="opp ${p.turn && v.phase !== 'over' ? 'turn' : ''} ${dead ? 'dead' : ''}">
-        <div class="nm">${p.id === v.host ? '👑 ' : ''}${esc(p.name)}</div>
-        <div class="st"><span class="gold">🪙${p.gold}</span>${cards}${p.jailed ? '<span class="badge">⛓️ preso</span>' : ''}${!p.connected ? '<span class="badge">📴</span>' : ''}${dead ? '<span class="badge">☠️ fora</span>' : ''}</div></div>`;
-    }).join('');
+    renderTiles(v, ord, $('#opps'), v.mode === 'video', false);
+    if (v.mode === 'video') { const box = $('#meVid'); box.style.display = ''; placeVideo(box, token, v); } else $('#meVid').style.display = 'none';
 
     // eu
     if (meP) {

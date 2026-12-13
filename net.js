@@ -77,6 +77,11 @@
       const c = this.conns.get(peerId); if (!c) return;
       if (c.local) this.bus.send(peerId, msg); else if (c.conn.open) c.conn.send(msg);
     }
+    peerMap(hostToken) {
+      const m = {}; if (this.peer && this.peer.id) m[hostToken] = this.peer.id;
+      this.conns.forEach((c, id) => { if (c.pid && !c.local) m[c.pid] = id; });
+      return m;
+    }
     each(fn) { this.conns.forEach((c, id) => { if (c.pid) fn(c.pid, msg => this.sendTo(id, msg)); }); }
     drop(pid) { this.conns.forEach((c, id) => { if (c.pid === pid) { this.sendTo(id, { t: 'kicked' }); if (c.conn) setTimeout(() => c.conn.close(), 300); this.conns.delete(id); } }); }
     destroy() { try { this.peer && this.peer.destroy(); } catch (e) {} this.conns.clear(); }

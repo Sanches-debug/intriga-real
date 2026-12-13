@@ -93,7 +93,7 @@
       [this.players[i], this.players[j]] = [this.players[j], this.players[i]]; this.bump();
     }
     shuffleOrder() { if (this.phase === 'lobby') { shuffle(this.players, this.rnd); this.bump(); } }
-    setMode(m) { if (this.phase === 'lobby' && (m === 'mesa' || m === 'digital')) { this.mode = m; this.bump(); } }
+    setMode(m) { if (this.phase === 'lobby' && (m === 'mesa' || m === 'digital' || m === 'video')) { this.mode = m; this.bump(); } }
     setConnected(id, c) { const p = this.get(id); if (p) { p.connected = c; this.bump(); } }
 
     start() {
