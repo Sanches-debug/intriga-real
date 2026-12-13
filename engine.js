@@ -133,7 +133,7 @@
         }
         break;
       }
-      this.phase = this.mode === 'mesa' ? 'mesa' : 'action';
+      this.phase = 'action'; // os dois modos usam o mesmo fluxo (na Mesa a ação é anunciada em voz alta antes)
       this.deadline = this.phase === 'action' ? this.dl('acao') : null;
       this.turnStarted = this.now();
       this.bump();
@@ -258,6 +258,7 @@
       if (idx >= 0) {
         // era verdade: mostra a carta, devolve ao baralho e compra outra
         this.say(`✅ ${c.name} mostra ${ROLES[role].icone} ${this.rn(role)}! ${x.name} perdeu a dúvida.`);
+        this.announce(`✅ ${c.name} tinha ${ROLES[role].icone} ${this.rn(role)}! ${x.name} errou.`);
         c.cards.splice(idx, 1);
         this.deck.push(role); shuffle(this.deck, this.rnd);
         c.cards.push(this.deck.pop());
@@ -265,6 +266,7 @@
         this.loseCard(x.id, kind === 'acao' ? 'afterActionChallenge' : 'blockStands', 'perdeu a dúvida');
       } else {
         this.say(`❌ ${c.name} estava blefando!`);
+        this.announce(`❌ ${c.name} estava blefando!`);
         this.loseCard(c.id, kind === 'acao' ? 'actionFails' : 'blockFails', 'foi pego blefando');
       }
     }

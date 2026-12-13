@@ -58,13 +58,11 @@
     }).join('');
     return `<div class="rules"><h2>📜 Como jogar</h2>
     <p>Você é um nobre tramando pelo trono. Cada jogador recebe <b>2 cartas escondidas</b> (suas vidas) e <b>2 ouros</b>. Perdeu as duas cartas, está fora. <b>O último com cartas vence.</b></p>
-    <h3>🗣️ Modo Mesa (presencial)</h3>
-    <p>Todo mundo sentado junto. O celular é só a sua mão de cartas e a sua bolsa de ouro: o resto é conversa, cara de pau e grito de "Duvido!".</p>
-    <ul><li>Na sua vez, <b>fale</b> a ação em voz alta ("Comércio!", "Furto no Zé!").</li>
-    <li>Quem desconfiar grita <b>"Duvido!"</b>. O alvo pode dizer <b>"Bloqueio com a Guarda!"</b>, e o bloqueio também pode ser duvidado.</li>
-    <li>Se a ação passou, toque nela no app: ele aplica o efeito e passa a vez. Se foi bloqueada, toque em <b>⏭️ Passar a vez</b> (e pague o custo em 🪙 Ouro, se tinha).</li>
-    <li>Duvidaram de você? Toque em <b>❗ Duvidaram de mim</b>: se tem a carta, ela aparece no celular de todos; se blefou, você perde uma carta.</li>
-    <li>Suas cartas ficam escondidas: toque nelas para espiar por 5 segundos.</li></ul>
+    <h3>🗣️ Modo Mesa (juntos)</h3>
+    <ul><li>Na sua vez, <b>anuncie a ação em voz alta</b> ("Furto no Zé!") e depois toque nela no app.</li>
+    <li>Aí aparece no celular de todo mundo a opção de <b>Duvidar</b>, e o alvo pode <b>Bloquear</b>. Pode falar e provocar à vontade, mas quem decide é o botão.</li>
+    <li>O app resolve tudo: quem tinha a carta, quem perde carta, o ouro. O resultado aparece na tela de todos.</li>
+    <li>Suas cartas ficam viradas: toque nelas para espiar por 5 segundos.</li></ul>
     <h3>Na sua vez, faça UMA ação</h3>
     <div class="rtab">
       <div class="rrow"><div class="ic">⚒️</div><div><b>Trabalhar</b>: +1 ouro. Ninguém pode duvidar nem bloquear.</div></div>
@@ -245,8 +243,8 @@
     $('#modeMesa').classList.toggle('b-blue', v.mode === 'mesa'); $('#modeDig').classList.toggle('b-blue', v.mode === 'digital');
     $('#modeMesa').disabled = $('#modeDig').disabled = !S.isHost;
     $('#modeTxt').innerHTML = v.mode === 'mesa'
-      ? '🗣️ <b>Mesa (juntos):</b> vocês jogam frente a frente, falando as ações e gritando "Duvido!" ao vivo. O celular guarda suas cartas escondidas e o ouro de todo mundo. Sem cronômetro.'
-      : '📱 <b>Online (à distância):</b> tudo pelo app, com botões de Duvidar e Bloquear e um tempo para cada resposta. Ajuste os tempos abaixo.';
+      ? '🗣️ <b>Mesa (juntos):</b> na sua vez, anuncie a ação em voz alta para a mesa e depois confirme no app. Aí aparece para todo mundo a opção de Duvidar ou Bloquear, e o app resolve o resto. Suas cartas ficam viradas na tela (toque para espiar).'
+      : '📱 <b>Online (à distância):</b> tudo pelo app, com botões de Duvidar e Bloquear. Bom para jogar cada um na sua casa.';
     renderTimes(v);
     const bs = $('#btnStart');
     if (S.isHost) {
@@ -257,7 +255,7 @@
   const fmtT = s => s ? (s < 60 ? s + ' s' : (s / 60) + ' min') : 'Sem limite';
   function renderTimes(v) {
     const cfg = v.cfg || Intriga.DEFAULT_CFG;
-    $('#timesW').style.display = v.mode === 'digital' ? '' : 'none';
+    $('#timesW').style.display = '';
     $('#times').innerHTML = Object.keys(Intriga.TIME_KEYS).map(k => `<div class="trow"><span class="grow">${Intriga.TIME_KEYS[k]}</span>${S.isHost
       ? `<select data-k="${k}">${Intriga.TIME_OPTS.map(o => `<option value="${o}" ${o === cfg[k] ? 'selected' : ''}>${fmtT(o)}</option>`).join('')}</select>`
       : `<b>${fmtT(cfg[k])}</b>`}</div>`).join('');
@@ -310,7 +308,7 @@
       const hide = mesa && !peekT;
       $('#myCards').innerHTML = (hide ? v.me.cards.map(() => '<div class="rc back"><div class="ic">👁️</div><div class="rn">Toque para ver</div></div>').join('') : v.me.cards.map(r => roleCard(r)).join(''))
         + meP.lost.map(r => roleCard(r, 'dead')).join('') || '<div class="dim">Sem cartas</div>';
-      $('#mesaTools').style.display = mesa && meP.hidden > 0 && v.phase !== 'over' ? '' : 'none';
+      $('#mesaTools').style.display = 'none';
       $('#meBox').classList.toggle('turn', !!myTurn);
     }
 
@@ -319,7 +317,7 @@
     const cur = v.players.find(p => p.turn);
     switch (v.phase) {
       case 'mesa': st = myTurn ? '⚔️ <b>Sua vez!</b> Diga sua ação em voz alta. Se ninguém duvidar nem bloquear, toque nela abaixo.' : `🗣️ Vez de <b>${esc(cur.name)}</b>. Escute a ação e, se desconfiar, grite <b>"Duvido!"</b>`; break;
-      case 'action': st = myTurn ? '⚔️ <b>Sua vez!</b> Escolha uma ação abaixo.' : `Vez de <b>${esc(cur.name)}</b>…`; break;
+      case 'action': st = myTurn ? (mesa ? '⚔️ <b>Sua vez!</b> Anuncie sua ação em voz alta para a mesa e depois toque nela abaixo.' : '⚔️ <b>Sua vez!</b> Escolha uma ação abaixo.') : `Vez de <b>${esc(cur.name)}</b>…`; break;
       case 'challengeAction': st = `${describePending(v)}.<br><span class="dim">Alguém duvida?</span>`; break;
       case 'block': st = `${describePending(v)}.<br><span class="dim">${you(v, v.ask.who[0], true)} ${v.ask.who[0] === token ? 'pode' : 'pode'} bloquear…</span>`; break;
       case 'challengeBlock': { const R = ROLES[v.ask.role]; st = `${you(v, v.ask.claimer, true)} ${v.ask.claimer === token ? 'bloqueou' : 'bloqueia'} dizendo ser ${R.icone} <b>${R.nome}</b>.<br><span class="dim">Alguém duvida?</span>`; break; }
@@ -334,8 +332,8 @@
     // ações
     $('#actionsW').style.display = myTurn ? '' : 'none';
     if (myTurn) renderActions(v, meP);
-    $('#actHint').innerHTML = mesa ? 'Toque na ação <b>depois</b> que a mesa aceitar (ninguém duvidou nem bloqueou). O app aplica o efeito e passa a vez.' : 'Sua vez! Escolha uma ação (✓ = você tem a carta; o resto é blefe 😏)';
-    $('#btnPass').style.display = myTurn && mesa ? '' : 'none';
+    $('#actHint').innerHTML = mesa ? '🗣️ Primeiro anuncie em voz alta, depois toque na ação. Os outros vão poder duvidar ou bloquear pelo celular.' : 'Sua vez! Escolha uma ação (✓ = você tem a carta; o resto é blefe 😏)';
+    $('#btnPass').style.display = 'none';
     if (myTurn && !wasMyTurn) alertMe();
     wasMyTurn = !!myTurn;
 
@@ -377,7 +375,14 @@
   function confirmAction(a, target) {
     const A = ACTIONS[a];
     const bluff = A.role && !S.view.me.cards.includes(A.role);
-    if (S.view.mode === 'mesa') { send({ t: 'm', op: 'action', action: a, target }); return; }
+    if (S.view.mode === 'mesa') {
+      const tn = target ? S.view.players.find(p => p.id === target).name : '';
+      const fala = `"${A.nome}${tn ? ' em ' + tn : ''}!"`;
+      openSheet('user-confirm', `<h2>🗣️ Anuncie para a mesa</h2><p style="text-align:center;font-size:1.3rem">${esc(fala)}${A.role ? `<br><span class="dim small">(dizendo ser ${ROLES[A.role].icone} ${ROLES[A.role].nome})</span>` : ''}</p>
+        <div class="btns"><button class="b-red" id="goMesa">Já anunciei, confirmar</button><button class="b-ghost" data-close>Voltar</button></div>`);
+      $('#goMesa').onclick = () => { closeSheet(); send({ t: 'act', action: a, target }); };
+      return;
+    }
     if (!bluff) { send({ t: 'act', action: a, target }); return; }
     // blefe: pede confirmação rápida
     openSheet('user-confirm', `<h2>😏 Blefar?</h2><p style="text-align:center">Você não tem ${ROLES[A.role].icone} <b>${ROLES[A.role].nome}</b>. Se alguém duvidar, você perde uma carta.</p>
@@ -413,10 +418,10 @@
         btns = `<button class="b-red" data-r="challenge">❗ Duvido!</button>`;
       } else if (v.phase === 'block') {
         h = `<h2>Você é o alvo!</h2><p style="text-align:center">${describePending(v)}.</p>`;
-        btns = a.roles.map(r => `<button class="b-blue" data-r="block" data-role="${r}">✋ Bloquear como ${ROLES[r].icone} ${ROLES[r].nome}${v.me.cards.includes(r) ? ' ✓' : ' (blefe)'}</button>`).join('');
+        btns = a.roles.map(r => `<button class="b-blue" data-r="block" data-role="${r}">✋ Bloquear como ${ROLES[r].icone} ${ROLES[r].nome}${v.mode === 'mesa' ? '' : (v.me.cards.includes(r) ? ' ✓' : ' (blefe)')}</button>`).join('');
       }
       openSheet(kind, `${h}<div class="timer"><i class="sheetTimer"></i></div><div class="btns">${btns}<button class="b-ghost" data-r="pass">👍 Deixar passar</button></div>
-        <div class="mycards" style="margin-top:.8rem">${v.me.cards.map(r => roleCard(r)).join('')}</div>`, key);
+        ${v.mode === 'mesa' ? '' : `<div class="mycards" style="margin-top:.8rem">${v.me.cards.map(r => roleCard(r)).join('')}</div>`}`, key);
       $('#sheet').querySelectorAll('[data-r]').forEach(b => b.onclick = () => {
         $('#sheet').querySelectorAll('button').forEach(x => x.disabled = true);
         send({ t: 'respond', kind: b.dataset.r, role: b.dataset.role });
