@@ -71,6 +71,8 @@ h2{margin:.3rem 0 .6rem;font-size:1.3rem}
 .rc .rn{font-weight:700;margin-top:.25rem}
 .rc .ab{font-size:.72rem;opacity:.85;margin-top:.2rem;line-height:1.2}
 #modeMesa:disabled,#modeDig:disabled{opacity:.45}#modeMesa.b-blue:disabled,#modeDig.b-blue:disabled{opacity:1}
+.trow{display:flex;align-items:center;gap:.6rem;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:.45rem .7rem;font-size:.92rem}
+.trow select{font-family:inherit;font-size:.95rem;background:var(--bg3);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:.35rem .4rem}
 .rc.back{background:repeating-linear-gradient(45deg,#14307a,#14307a 10px,#1a3d99 10px,#1a3d99 20px);border-color:#4d88ff;cursor:pointer}
 .rc.back .rn{font-size:.85rem}
 .rc.dead{filter:grayscale(1);opacity:.35}
@@ -138,8 +140,12 @@ h2{margin:.3rem 0 .6rem;font-size:1.3rem}
     <button id="btnCopy" class="b-ghost">Copiar link</button>
   </div>
   <h2 style="margin-top:1.1rem">Modo de jogo</h2>
-  <div class="row"><button id="modeMesa" class="grow">🗣️ Mesa</button><button id="modeDig" class="grow">📱 Digital</button></div>
+  <div class="row"><button id="modeMesa" class="grow">🗣️ Mesa (juntos)</button><button id="modeDig" class="grow">📱 Online</button></div>
   <div id="modeTxt" class="dim small" style="margin-top:.5rem;line-height:1.35"></div>
+  <div id="timesW" style="display:none">
+    <h2 style="margin-top:1.1rem">⏱️ Tempos</h2>
+    <div id="times" class="col" style="gap:.4rem"></div>
+  </div>
   <h2 style="margin-top:1.2rem">Jogadores <span id="pcount" class="dim"></span></h2>
   <div id="plist" class="plist"></div>
   <div class="grow"></div>

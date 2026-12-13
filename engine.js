@@ -26,7 +26,17 @@
     truque:    { nome: 'Truque',     custo: 0, role: 'bobo',         alvo: false, bloqueio: [], desc: 'Compre 2 cartas do baralho e devolva 2.' },
   };
 
-  const RESPONSE_MS = 25000;   // tempo pra duvidar/bloquear
+  const RESPONSE_MS = 30000;
+  // tempos em segundos (0 = sem limite); o anfitrião ajusta antes da partida
+  const DEFAULT_CFG = { acao: 0, duvida: 30, bloqueio: 30, perder: 60, troca: 60 };
+  const TIME_KEYS = {
+    acao: 'Escolher a ação na sua vez',
+    duvida: 'Duvidar ("Duvido!")',
+    bloqueio: 'Bloquear (quando é o alvo)',
+    perder: 'Escolher a carta que vai perder',
+    troca: 'Escolher cartas no Truque',
+  };
+  const TIME_OPTS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 0];
   const MUST_REBEL = 10;       // com 10+ ouros, a Rebelião é obrigatória
   const MAX_PLAYERS = 10;
 
@@ -48,6 +58,7 @@
       this.priv = {};         // id -> [mensagens privadas]
       this.seq = 0;           // muda a cada alteração
       this.round = 0;
+      this.cfg = Object.assign({}, DEFAULT_CFG);
       this.mode = 'mesa';     // 'mesa' (presencial, app de apoio) ou 'digital'
       this.ann = [];          // anúncios para todos (cartas mostradas etc.)
     }
@@ -68,6 +79,13 @@
       p.connected = false;
       this.bump();
     }
+    setCfg(k, val) {
+      val = +val;
+      if (this.phase !== 'lobby' && this.phase !== 'over') return;
+      if (!(k in DEFAULT_CFG) || !TIME_OPTS.includes(val)) return;
+      this.cfg[k] = val; this.bump();
+    }
+    dl(k) { const s = (this.cfg || DEFAULT_CFG)[k]; return s ? this.now() + s * 1000 : null; }
     setMode(m) { if (this.phase === 'lobby' && (m === 'mesa' || m === 'digital')) { this.mode = m; this.bump(); } }
     setConnected(id, c) { const p = this.get(id); if (p) { p.connected = c; this.bump(); } }
 
@@ -116,7 +134,7 @@
         break;
       }
       this.phase = this.mode === 'mesa' ? 'mesa' : 'action';
-      this.deadline = null;
+      this.deadline = this.phase === 'action' ? this.dl('acao') : null;
       this.turnStarted = this.now();
       this.bump();
     }
@@ -175,7 +193,7 @@
       const who = this.alivePlayers().filter(p => p.id !== claimer).map(p => p.id);
       this.ask = { kind, claimer, role, who, passed: [], n: (this.askN = (this.askN || 0) + 1) };
       this.phase = kind === 'acao' ? 'challengeAction' : 'challengeBlock';
-      this.deadline = this.now() + RESPONSE_MS;
+      this.deadline = this.dl('duvida');
       this.bump();
     }
 
@@ -187,7 +205,7 @@
       if (A.bloqueio.length && t && this.alive(t)) {
         this.ask = { kind: 'bloqueio', who: [t.id], passed: [], roles: A.bloqueio, n: (this.askN = (this.askN || 0) + 1) };
         this.phase = 'block';
-        this.deadline = this.now() + RESPONSE_MS;
+        this.deadline = this.dl('bloqueio');
         this.bump();
         return;
       }
@@ -260,7 +278,7 @@
       if (p.cards.length === 1) return this.doLose(p, 0, why);
       this.phase = 'lose';
       this.loser = { id, why };
-      this.deadline = this.now() + 45000;
+      this.deadline = this.dl('perder'); this.loseStarted = this.now();
       this.bump();
     }
 
@@ -328,7 +346,7 @@
           const drawn = [];
           for (let i = 0; i < 2 && this.deck.length; i++) drawn.push(this.deck.pop());
           this.exchange = { id: p.id, options: p.cards.concat(drawn), keep: p.cards.length };
-          this.phase = 'exchange'; this.deadline = this.now() + 60000;
+          this.phase = 'exchange'; this.deadline = this.dl('troca');
           this.bump();
           return;
         }
@@ -362,11 +380,11 @@
       if (this.phase === 'mesa') return;
       if (this.phase === 'lose' && this.loser) {
         const lp = this.get(this.loser.id);
-        if (lp && !lp.connected && now > this.deadline - 30000) return this.chooseLose(lp.id, 0);
+        if (lp && !lp.connected && now - this.loseStarted > 20000) return this.chooseLose(lp.id, 0);
       }
       if (this.phase === 'action') {
         const p = this.current();
-        if (p && !p.connected && now - this.turnStarted > 20000) this.autoAct(p);
+        if (p && ((!p.connected && now - this.turnStarted > 20000) || (this.deadline && now >= this.deadline))) this.autoAct(p);
         return;
       }
       if (!this.deadline || now < this.deadline) return;
@@ -384,7 +402,7 @@
     }
 
     autoAct(p) {
-      if (p.gold >= 7) {
+      if (p.gold >= MUST_REBEL) {
         const others = this.alivePlayers().filter(x => x !== p);
         return this.act(p.id, 'rebeliao', others[Math.floor(this.rnd() * others.length)].id);
       }
@@ -482,7 +500,7 @@
     view(id) {
       const me = this.get(id);
       const v = {
-        seq: this.seq, phase: this.phase, round: this.round, mode: this.mode, ann: this.ann.slice(-8),
+        seq: this.seq, cfg: Object.assign({}, this.cfg || DEFAULT_CFG), phase: this.phase, round: this.round, mode: this.mode, ann: this.ann.slice(-8),
         players: this.players.map((p, i) => ({
           id: p.id, name: p.name, gold: p.gold, hidden: p.cards.length, lost: p.lost.slice(),
           jailed: p.jailed, cured: p.cured, connected: p.connected, mustLose: p.mustLose || 0, turn: this.phase !== 'lobby' && i === this.turn,
@@ -512,7 +530,7 @@
     }
   }
 
-  const api = { Game, ROLES, ROLE_IDS, ACTIONS, copiesFor, MUST_REBEL, MAX_PLAYERS, RESPONSE_MS };
+  const api = { Game, ROLES, ROLE_IDS, ACTIONS, copiesFor, MUST_REBEL, MAX_PLAYERS, RESPONSE_MS, DEFAULT_CFG, TIME_KEYS, TIME_OPTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Intriga = api;
 })(typeof self !== 'undefined' ? self : this);

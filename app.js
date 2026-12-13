@@ -81,7 +81,7 @@
     <p>Só o alvo da ação pode bloquear, dizendo ser o personagem certo. O bloqueio também pode ser duvidado. Ouro pago numa ação bloqueada não volta.</p>
     <ul><li>🛡️ Guarda bloqueia o <b>Furto</b></li><li>🌿 Curandeiro bloqueia o <b>Veneno</b></li><li>🔮 Vidente bloqueia a <b>Prisão</b></li><li>🃏 Bobo da Corte bloqueia a <b>Visão</b></li></ul>
     <h3>Detalhes</h3>
-    <ul><li>Você tem ${Math.round(Intriga.RESPONSE_MS / 1000)} segundos para duvidar ou bloquear. Se não responder, deixa passar.</li>
+    <ul><li>No modo Online, quem cria a sala escolhe os tempos de cada resposta. Se o tempo acabar: quem não duvidou ou bloqueou deixa passar; quem não escolheu a ação faz Trabalhar.</li>
     <li>Preso (⛓️) perde só a próxima vez.</li>
     <li>A Cura só pode ser usada 1 vez por partida por cada jogador.</li>
     <li>No duelo de 2 jogadores, quem começa tem 1 ouro em vez de 2.</li>
@@ -175,9 +175,10 @@
   function hostLocal(msg) {
     const G = S.G;
     if (msg.t === 'start' || msg.t === 'again') {
-      if (msg.t === 'again') { G.players = G.players.filter(p => p.connected); G.phase = 'lobby'; }
-      const r = G.start(); if (!r.ok) toast(r.erro);
+      if (msg.t === 'again') { G.players = G.players.filter(p => p.connected); G.phase = 'lobby'; G.bump(); }
+      else { const r = G.start(); if (!r.ok) toast(r.erro); }
     } else if (msg.t === 'mode') { G.setMode(msg.mode);
+    } else if (msg.t === 'cfg') { G.setCfg(msg.k, msg.v);
     } else if (msg.t === 'kick') {
       if (G.phase === 'lobby' && msg.id !== token) { G.players = G.players.filter(p => p.id !== msg.id); S.host.drop(msg.id); G.bump(); }
     } else {
@@ -244,13 +245,23 @@
     $('#modeMesa').classList.toggle('b-blue', v.mode === 'mesa'); $('#modeDig').classList.toggle('b-blue', v.mode === 'digital');
     $('#modeMesa').disabled = $('#modeDig').disabled = !S.isHost;
     $('#modeTxt').innerHTML = v.mode === 'mesa'
-      ? '🗣️ <b>Mesa:</b> vocês jogam juntos, falando as ações e gritando "Duvido!" ao vivo. O celular guarda suas cartas escondidas e o ouro de todo mundo.'
-      : '📱 <b>Digital:</b> tudo pelo app, com botões de Duvidar e Bloquear e tempo para responder. Bom para jogar à distância.';
+      ? '🗣️ <b>Mesa (juntos):</b> vocês jogam frente a frente, falando as ações e gritando "Duvido!" ao vivo. O celular guarda suas cartas escondidas e o ouro de todo mundo. Sem cronômetro.'
+      : '📱 <b>Online (à distância):</b> tudo pelo app, com botões de Duvidar e Bloquear e um tempo para cada resposta. Ajuste os tempos abaixo.';
+    renderTimes(v);
     const bs = $('#btnStart');
     if (S.isHost) {
       bs.style.display = ''; bs.disabled = n < 2;
       $('#lobbyMsg').textContent = n < 2 ? 'Chame pelo menos mais 1 amigo com o código acima.' : `${n} jogadores prontos. Quando todos entrarem, comece!`;
     } else { bs.style.display = 'none'; $('#lobbyMsg').textContent = 'Esperando o anfitrião começar a partida…'; }
+  }
+  const fmtT = s => s ? (s < 60 ? s + ' s' : (s / 60) + ' min') : 'Sem limite';
+  function renderTimes(v) {
+    const cfg = v.cfg || Intriga.DEFAULT_CFG;
+    $('#timesW').style.display = v.mode === 'digital' ? '' : 'none';
+    $('#times').innerHTML = Object.keys(Intriga.TIME_KEYS).map(k => `<div class="trow"><span class="grow">${Intriga.TIME_KEYS[k]}</span>${S.isHost
+      ? `<select data-k="${k}">${Intriga.TIME_OPTS.map(o => `<option value="${o}" ${o === cfg[k] ? 'selected' : ''}>${fmtT(o)}</option>`).join('')}</select>`
+      : `<b>${fmtT(cfg[k])}</b>`}</div>`).join('');
+    $('#times').querySelectorAll('select').forEach(sel => sel.onchange = () => send({ t: 'cfg', k: sel.dataset.k, v: +sel.value }));
   }
   $('#modeMesa').onclick = () => send({ t: 'mode', mode: 'mesa' });
   $('#modeDig').onclick = () => send({ t: 'mode', mode: 'digital' });
@@ -455,7 +466,7 @@
       if (win) { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, .25), i * 140)); }
       openSheet(kind, `<div class="over"><div class="crown">${win ? '👑' : '🏰'}</div><h2>${win ? 'Você conquistou o trono!' : pn(v, v.winner) + ' conquistou o trono!'}</h2>
         <p class="dim">Partida ${v.round} encerrada.</p></div>
-        <div class="btns">${S.isHost ? '<button class="b-red" id="again">⚔️ Jogar de novo</button>' : '<div class="dim" style="text-align:center">Esperando o anfitrião começar outra…</div>'}
+        <div class="btns">${S.isHost ? '<button class="b-red" id="again">⚔️ Jogar de novo (voltar à sala)</button>' : '<div class="dim" style="text-align:center">Esperando o anfitrião começar outra…</div>'}
         <button class="b-ghost" id="seeLog">📜 Ver histórico</button><button class="b-ghost" id="quit">Sair</button></div>`, key);
       if ($('#again')) $('#again').onclick = () => send({ t: 'again' });
       $('#seeLog').onclick = openLog; $('#quit').onclick = leave;
@@ -517,8 +528,9 @@
   function tickTimer() {
     const v = S.view; if (!v) return;
     const w = $('#timerW');
-    if (!v.deadline || v.phase === 'over' || v.phase === 'action') { w.style.display = 'none'; document.querySelectorAll('.sheetTimer').forEach(e => e.parentNode.style.display = 'none'); return; }
-    const total = v.phase === 'lose' ? 45000 : v.phase === 'exchange' ? 60000 : Intriga.RESPONSE_MS;
+    if (!v.deadline || v.phase === 'over') { w.style.display = 'none'; document.querySelectorAll('.sheetTimer').forEach(e => e.parentNode.style.display = 'none'); return; }
+    const c = v.cfg || Intriga.DEFAULT_CFG;
+    const total = 1000 * ({ lose: c.perder, exchange: c.troca, block: c.bloqueio, action: c.acao }[v.phase] || c.duvida || 30);
     const left = Math.max(0, v.deadline - (Date.now() + S.offset));
     const pct = Math.min(100, left / total * 100) + '%';
     w.style.display = ''; $('#timerBar').style.width = pct;
