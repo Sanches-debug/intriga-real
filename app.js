@@ -544,5 +544,17 @@
   document.addEventListener('click', keepAwake);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
 
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    const hadCtrl = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      const check = () => reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+      setInterval(check, 5 * 60e3);
+    }).catch(() => {});
+    // versão nova instalada: recarrega sozinho se ninguém estiver no meio de uma partida
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadCtrl) return;
+      if (!S.code) location.reload(); else toast('🆕 Versão nova disponível. Ela entra quando você voltar para o início.', 6000);
+    });
+  }
 })();
