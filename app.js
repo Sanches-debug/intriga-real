@@ -30,7 +30,12 @@
   function alertMe() { beep(660, .12); setTimeout(() => beep(880, .18), 130); buzz([80, 60, 80]); }
 
   // ---------- telas ----------
-  function show(id) { document.querySelectorAll('.scr').forEach(s => s.classList.toggle('on', s.id === id)); window.scrollTo(0, 0); }
+  // só volta ao topo quando muda de tela de verdade (atualizações da mesma tela mantêm a rolagem)
+  function show(id) {
+    const el = document.getElementById(id);
+    if (el && el.classList.contains('on')) return;
+    document.querySelectorAll('.scr').forEach(s => s.classList.toggle('on', s.id === id)); window.scrollTo(0, 0);
+  }
   function toast(t, ms) {
     const d = document.createElement('div'); d.className = 'toast'; d.innerHTML = t;
     document.body.appendChild(d); setTimeout(() => d.remove(), ms || 3500);
