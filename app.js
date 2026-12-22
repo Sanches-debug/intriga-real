@@ -41,13 +41,13 @@
     document.body.appendChild(d); setTimeout(() => d.remove(), ms || 3500);
   }
   function openSheet(kind, html, key) {
-    sheetKind = kind; sheetKey = key || null;
+    sheetKind = kind; sheetKey = key || null; $('#sheetBg').classList.remove('center');
     // nas janelas da partida, sempre tem um atalho para as regras
-    const timed = kind === 'auto-ask' || kind === 'auto-lose' || kind === 'auto-ex';
+    const timed = kind === 'auto-ask' || kind === 'auto-lose' || kind === 'auto-ex' || kind === 'auto-reveal';
     if (kind.startsWith('auto') || kind === 'user-target' || kind === 'user-confirm') html = `<div class="row" style="margin:-.3rem 0 ${timed ? '.2rem' : '-.6rem'}">${timed ? CLOCK + '<span class="clockLbl2 grow"></span>' : '<span class="grow"></span>'}<button class="iconbtn b-ghost" data-rules>❓ Como jogar</button></div>` + html;
     $('#sheet').innerHTML = html; $('#sheetBg').classList.add('on'); tickTimer();
   }
-  function closeSheet() { sheetKind = null; sheetKey = null; $('#sheetBg').classList.remove('on'); $('#sheet').innerHTML = ''; }
+  function closeSheet() { $('#sheetBg').classList.remove('center'); sheetKind = null; sheetKey = null; $('#sheetBg').classList.remove('on'); $('#sheet').innerHTML = ''; }
   $('#sheetBg').addEventListener('click', e => { if (e.target.id === 'sheetBg' && sheetKind && sheetKind.startsWith('user')) closeSheet(); });
 
   function roleCard(r, extra, attrs) {
@@ -245,6 +245,7 @@
     if (v.phase === 'over') return v.winner === token ? '🎉 <b>Parabéns, você venceu!</b> Agora você já sabe jogar. Volte ao início e jogue contra os bots no nível Médio ou Difícil!' : '😅 Dessa vez não deu. Toque em <b>Jogar de novo</b> e tente outra vez: blefar e duvidar na hora certa é o segredo!';
     if (!meP.hidden) return '☠️ Você foi eliminado. Observe como os bots terminam a partida e depois tente de novo!';
     if (v.phase === 'lose' && v.loser.id === token) return `💀 Você precisa entregar uma carta. Dica: fique com a que mais te ajuda. Hoje você tem ${cards.map(rname).join(' e ')}.`;
+    if (v.phase === 'reveal' && v.reveal && v.reveal.mine) return `🔮 <b>Visão:</b> agora você sabe uma carta de ${esc(pn(v, v.reveal.target))}! Lembre dela: se ele disser ser outro personagem depois, pode ser blefe. Toque em confirmar para seguir.`;
     if (v.phase === 'exchange' && v.exchange.mine) return '🃏 <b>Truque:</b> você puxou 2 cartas do baralho. Escolha as que quer manter, as outras voltam pro baralho. Ninguém vê o que você escolheu!';
     if (a && a.who.includes(token) && !a.passed.includes(token)) {
       if (v.phase === 'block') {
@@ -541,6 +542,7 @@
       case 'block': st = `${describePending(v)}.<br><span class="dim">${you(v, v.ask.who[0], true)} ${v.ask.who[0] === token ? 'pode' : 'pode'} bloquear…</span>`; break;
       case 'challengeBlock': { const R = ROLES[v.ask.role]; st = `${you(v, v.ask.claimer, true)} ${v.ask.claimer === token ? 'bloqueou' : 'bloqueia'} dizendo ser ${R.icone} <b>${R.nome}</b>.<br><span class="dim">Alguém duvida?</span>`; break; }
       case 'lose': st = v.loser.id === token ? '💀 Escolha uma carta para perder.' : `💀 ${you(v, v.loser.id, true)} está escolhendo qual carta perder…`; break;
+      case 'reveal': st = v.reveal.mine ? `🔮 Veja a carta de <b>${pn(v, v.reveal.target)}</b> e confirme.` : `🔮 ${pn(v, v.reveal.id)} está vendo uma carta de ${you(v, v.reveal.target)}…`; break;
       case 'exchange': st = v.exchange.mine ? '🃏 Escolha suas cartas.' : `🃏 ${pn(v, v.exchange.id)} está trocando cartas…`; break;
       case 'over': st = v.winner === token ? '👑 <b>Você venceu!</b>' : `👑 <b>${pn(v, v.winner)}</b> conquistou o trono!`; break;
     }
@@ -616,6 +618,7 @@
     const a = v.ask;
     if (a && a.who.includes(token) && !a.passed.includes(token)) { kind = 'auto-ask'; key = 'ask|' + v.phase + '|' + a.n; }
     else if (v.phase === 'lose' && v.loser.id === token) { kind = 'auto-lose'; key = 'lose|' + v.log.length + '|' + v.me.cards.join(); }
+    else if (v.phase === 'reveal' && v.reveal && v.reveal.mine) { kind = 'auto-reveal'; key = 'rev|' + v.round + '|' + v.reveal.target + '|' + v.reveal.role + '|' + v.log.length; }
     else if (v.phase === 'exchange' && v.exchange.mine) { kind = 'auto-ex'; key = 'ex|' + v.exchange.options.join(); }
     else if (v.mode === 'mesa' && v.me && v.me.mex) { kind = 'auto-mex'; key = 'mex|' + v.me.mex.join(); }
     else if (v.mode === 'mesa' && meP && meP.mustLose > 0 && v.me.cards.length) { kind = 'auto-mlose'; key = 'mlose|' + meP.mustLose + '|' + v.me.cards.join() + '|' + meP.lost.length; }
@@ -666,6 +669,19 @@
         $('#exOk').disabled = sel.size !== ex.keep;
       });
       $('#exOk').onclick = () => { send({ t: 'exchange', keep: [...sel] }); closeSheet(); };
+    } else if (kind === 'auto-reveal') {
+      const R = ROLES[v.reveal.role], tn = pn(v, v.reveal.target);
+      beep(520, .12); setTimeout(() => beep(780, .2), 140);
+      openSheet(kind, `<h2>🔮 Visão da Vidente</h2>
+        <p style="text-align:center;margin:.2rem 0 .8rem">Você espiou uma carta escondida de <b>${tn}</b>:</p>
+        <div class="flip"><div class="flipIn"><div class="rc back flipBack"><div class="ic">🔮</div><div class="rn">…</div></div>
+          <div class="flipFront">${roleCard(v.reveal.role)}</div></div></div>
+        <p class="dim small" style="text-align:center;margin-top:.8rem">Só você está vendo. Fica salvo no seu histórico.</p>
+        <div class="btns"><button class="b-blue" id="revOk" disabled>✅ Vi a carta, continuar</button></div>`, key);
+      $('#sheetBg').classList.add('center');
+      setTimeout(() => { const f = $('#sheet .flip'); if (f) f.classList.add('on'); }, 350);
+      setTimeout(() => { const b = $('#revOk'); if (b) b.disabled = false; }, 1300);
+      $('#revOk').onclick = () => { send({ t: 'reveal' }); closeSheet(); };
     } else if (kind === 'auto-mlose') {
       buzz(200);
       openSheet(kind, `<h2>💀 Você perde uma carta</h2><p class="dim" style="text-align:center">${esc(v.log.slice().reverse().find(l => l.includes(meP.name) && /perde uma carta/.test(l)) || '')}</p>
@@ -758,7 +774,7 @@
   // relógio: anel que esvazia, fica vermelho e pulsa no fim; ∞ quando não tem limite
   const CLOCK = '<div class="clock"><svg viewBox="0 0 56 56"><circle class="cbg" cx="28" cy="28" r="24"/><circle class="cfg" cx="28" cy="28" r="24"/></svg><b class="cnum"></b></div>';
   const CIRC = 2 * Math.PI * 24;
-  const PH_LBL = { action: 'para escolher a ação', challengeAction: 'para duvidar', challengeBlock: 'para duvidar do bloqueio', block: 'para bloquear', lose: 'para escolher a carta', exchange: 'para o Truque' };
+  const PH_LBL = { action: 'para escolher a ação', challengeAction: 'para duvidar', challengeBlock: 'para duvidar do bloqueio', block: 'para bloquear', lose: 'para escolher a carta', exchange: 'para o Truque', reveal: 'para ver a carta' };
   let lastTickSec = null;
   function tickTimer() {
     const v = S.view; if (!v) return;
@@ -767,7 +783,7 @@
     if (!timed) { row.style.display = 'none'; return; }
     row.style.display = 'inline-flex';
     const c = v.cfg || Intriga.DEFAULT_CFG;
-    const totalS = { lose: c.perder, exchange: c.troca, block: c.bloqueio, action: c.acao }[v.phase] ?? c.duvida;
+    const totalS = { lose: c.perder, exchange: c.troca, reveal: c.troca, block: c.bloqueio, action: c.acao }[v.phase] ?? c.duvida;
     let txt, frac, urgent = false, inf = !v.deadline;
     if (inf) { txt = '∞'; frac = 1; }
     else {

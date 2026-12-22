@@ -93,6 +93,17 @@ body.vmode .opps.many .info{padding:.25rem .35rem .3rem;font-size:.85rem}
 #coach.flash{animation:up .25s ease-out}
 body.tut #game{padding-top:7.2rem}
 body.tut .toast{top:calc(7.4rem + env(safe-area-inset-top))}
+.sheet-bg.center{align-items:center}
+.sheet-bg.center .sheet{border-radius:22px;border-bottom:1px solid var(--line);max-width:420px;margin:0 1rem;animation:pop .25s ease-out}
+@keyframes pop{from{transform:scale(.85);opacity:0}}
+.flip{perspective:900px;width:min(220px,70%);margin:0 auto}
+.flipIn{position:relative;transition:transform .8s cubic-bezier(.3,.7,.3,1);transform-style:preserve-3d;min-height:180px}
+.flip.on .flipIn{transform:rotateY(180deg)}
+.flipIn>*{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;display:flex}
+.flipIn .rc{min-height:180px;width:100%}
+.flipIn .rc .ic{font-size:3.2rem}
+.flipFront{transform:rotateY(180deg)}
+.flip.on .flipFront .rc{box-shadow:0 0 30px #d14fd6aa}
 .tag{font-size:.7rem;padding:.15rem .5rem;border-radius:99px;background:var(--bg3);color:var(--dim)}
 .tag.host{background:#1f6bff33;color:#8fb3ff}
 /* game */

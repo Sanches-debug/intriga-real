@@ -120,13 +120,14 @@
     get(id) { return this.players.find(p => p.id === id); }
     alive(p) { return p && p.cards.length > 0; }
     alivePlayers() { return this.players.filter(p => this.alive(p)); }
-    say(t) { this.log.push(t); if (this.log.length > 80) this.log.shift(); }
+    // priv: {id: texto} = versão do registro que só essa pessoa vê no histórico
+    say(t, priv) { this.log.push(priv ? { t, p: priv } : t); if (this.log.length > 80) this.log.shift(); }
     tell(id, t) { (this.priv[id] = this.priv[id] || []).push({ t, k: ++this.seq }); }
     current() { return this.players[this.turn]; }
     rn(r) { return ROLES[r].nome; }
 
     beginTurn() {
-      this.pending = null; this.ask = null; this.loseQ = []; this.exchange = null;
+      this.pending = null; this.ask = null; this.loseQ = []; this.exchange = null; this.reveal = null;
       if (this.checkWin()) return;
       let guard = 0;
       while (guard++ < 50) {
@@ -341,10 +342,14 @@
           p.gold += 1;
           if (!this.alive(t)) break;
           const r = t.cards[Math.floor(this.rnd() * t.cards.length)];
-          this.say(`🔮 ${p.name} ganha 1 ouro e espia uma carta de ${t.name}.`);
-          this.tell(p.id, `🔮 Você viu que ${t.name} tem ${ROLES[r].icone} ${this.rn(r)}.`);
+          this.say(`🔮 ${p.name} ganha 1 ouro e espia uma carta de ${t.name}.`,
+            { [p.id]: `🔮 ${p.name} ganha 1 ouro e espia uma carta de ${t.name}: ${ROLES[r].icone} ${this.rn(r)} (só você vê isto).` });
           this.tell(t.id, `🔮 ${p.name} espiou sua carta ${ROLES[r].icone} ${this.rn(r)}.`);
-          break;
+          // a partida espera quem usou a Visão confirmar que viu a carta
+          this.reveal = { id: p.id, target: t.id, role: r };
+          this.phase = 'reveal'; this.deadline = this.dl('troca'); this.revealStarted = this.now();
+          this.bump();
+          return;
         }
         case 'cura': {
           if (p.cards.length >= 2 || !p.lost.length || !this.deck.length) break;
@@ -368,6 +373,13 @@
       this.endTurn();
     }
 
+    confirmReveal(id) {
+      if (this.phase !== 'reveal' || !this.reveal || this.reveal.id !== id) return this.err('Agora não.');
+      this.reveal = null;
+      this.endTurn();
+      return { ok: true };
+    }
+
     chooseExchange(id, keepIdx) {
       const ex = this.exchange;
       if (this.phase !== 'exchange' || !ex || ex.id !== id) return this.err('Agora não.');
@@ -387,6 +399,10 @@
     tick() {
       const now = this.now();
       if (this.phase === 'mesa') return;
+      if (this.phase === 'reveal' && this.reveal) {
+        const rp = this.get(this.reveal.id);
+        if (rp && !rp.connected && now - this.revealStarted > 20000) return this.confirmReveal(rp.id);
+      }
       if (this.phase === 'lose' && this.loser) {
         const lp = this.get(this.loser.id);
         if (lp && !lp.connected && now - this.loseStarted > 20000) return this.chooseLose(lp.id, 0);
@@ -404,6 +420,8 @@
         });
       } else if (this.phase === 'lose' && this.loser) {
         this.chooseLose(this.loser.id, 0);
+      } else if (this.phase === 'reveal' && this.reveal) {
+        this.confirmReveal(this.reveal.id);
       } else if (this.phase === 'exchange' && this.exchange) {
         const k = []; for (let i = 0; i < this.exchange.keep; i++) k.push(i);
         this.chooseExchange(this.exchange.id, k);
@@ -515,7 +533,7 @@
           jailed: p.jailed, cured: p.cured, connected: p.connected, mustLose: p.mustLose || 0, turn: this.phase !== 'lobby' && i === this.turn,
         })),
         me: me ? { id, cards: me.cards.slice(), mex: me.mex ? me.mex.slice() : null } : null,
-        log: this.log.slice(-40),
+        log: this.log.slice(-40).map(e => typeof e === 'string' ? e : ((e.p && e.p[id]) || e.t)),
         priv: (this.priv[id] || []).slice(-10),
         deadline: this.deadline, winner: this.winner || null,
         deck: this.deck ? this.deck.length : 0,
@@ -523,6 +541,7 @@
       if (this.pending) v.pending = Object.assign({}, this.pending);
       if (this.ask) v.ask = { kind: this.ask.kind, claimer: this.ask.claimer, role: this.ask.role, roles: this.ask.roles, who: this.ask.who, passed: this.ask.passed, n: this.ask.n };
       if (this.loser) v.loser = { id: this.loser.id };
+      if (this.reveal) v.reveal = this.reveal.id === id ? { mine: true, target: this.reveal.target, role: this.reveal.role } : { id: this.reveal.id, target: this.reveal.target };
       if (this.exchange) v.exchange = this.exchange.id === id ? { options: this.exchange.options.slice(), keep: this.exchange.keep, mine: true } : { id: this.exchange.id };
       return v;
     }
@@ -533,6 +552,7 @@
         case 'act': return this.act(id, msg.action, msg.target);
         case 'respond': return this.respond(id, msg.kind, msg.role);
         case 'lose': return this.chooseLose(id, msg.idx);
+        case 'reveal': return this.confirmReveal(id);
         case 'exchange': return this.chooseExchange(id, msg.keep);
         default: return this.err('?');
       }

@@ -19,8 +19,10 @@
     const a = G.ask;
     if (a && a.claimer && a.role) (this.claims[a.claimer] = this.claims[a.claimer] || new Set()).add(a.role);
     // quem mostrou a carta trocou por outra: esquece o que ele disse
-    if (G.log.length && /mostra .*! .* perdeu a dúvida/.test(G.log[G.log.length - 1])) {
-      const nm = G.log[G.log.length - 1].replace(/^✅ /, '').split(' mostra ')[0];
+    const last = G.log.length ? G.log[G.log.length - 1] : '';
+    const lastT = typeof last === 'string' ? last : last.t;
+    if (/mostra .*! .* perdeu a dúvida/.test(lastT)) {
+      const nm = lastT.replace(/^✅ /, '').split(' mostra ')[0];
       const p = G.players.find(x => x.name === nm); if (p) delete this.claims[p.id];
     }
   };
@@ -161,6 +163,7 @@
     if (G.phase === 'action' && G.current() === me) { const c = this.chooseAction(G, me); return { t: 'act', action: c.action, target: c.target }; }
     if (G.ask && G.ask.who.includes(id) && !G.ask.passed.includes(id)) { const r = this.respond(G, me); return { t: 'respond', kind: r.kind, role: r.role }; }
     if (G.phase === 'lose' && G.loser && G.loser.id === id) return { t: 'lose', idx: this.loseIdx(G, me) };
+    if (G.phase === 'reveal' && G.reveal && G.reveal.id === id) return { t: 'reveal' };
     if (G.phase === 'exchange' && G.exchange && G.exchange.id === id) return { t: 'exchange', keep: this.keep(G, me) };
     return null;
   };
